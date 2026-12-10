@@ -12,10 +12,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 1px dott
 header { position: relative; margin: 0 var(--edge); padding: 9px 0 0; display: flex; align-items: baseline; gap: 13px; min-height: 34px; font-size: .6875rem; line-height: 1.24; }
 h1, p, nav { margin: 0; }
 h1 { font-size: inherit; font-weight: 400; }
+.project-intro { max-width: min(46ch, 100%); }
+#project-description { font-size: .625rem; line-height: 1.24; margin: 3px 0 9px; }
 summary { display: inline-block; list-style: none; cursor: pointer; padding: 4px 0; }
 summary::-webkit-details-marker { display: none; }
 #index[open] { width: min(100%, 48ch); }
-#index[open] + h1 { display: none; }
+#index[open] + .project-intro { display: none; }
 nav { padding: 5px 0 16px; }
 nav a { display: block; width: fit-content; padding: 4px 0; }
 nav a span:first-child { display: inline-block; width: 2.25em; font-variant-numeric: tabular-nums; }
@@ -27,11 +29,12 @@ main { margin: 0 var(--edge); }
 .plate img { display: block; width: 100%; height: auto; }
 .plate .number { display: block; width: fit-content; margin-top: 2px; font-size: .625rem; line-height: 1; letter-spacing: -.025em; font-variant-numeric: tabular-nums; color: #575757; }
 .plate:hover .number, .plate[aria-expanded="true"] .number { color: #171717; text-decoration: underline; text-underline-offset: 1px; }
-.note { position: absolute; inset: 0; pointer-events: none; z-index: 1; font-size: .75rem; line-height: 1.2; }
+.note { position: absolute; inset: 0; pointer-events: none; z-index: 1; font-size: .59375rem; line-height: 1.16; }
 .note p, .note h2 { margin: 0; font: inherit; }
 .note .line { position: absolute; display: block; white-space: pre; pointer-events: auto; }
 .note .note-title { font-weight: 600; }
-.note .note-meta, .note .note-credit, .note .note-action { color: #575757; font-size: .6875rem; }
+.note .note-meta, .note .note-credit, .note .note-action { color: #575757; font-size: .5625rem; }
+.note-meta .line { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: #aaa; }
 .note a:hover .line, .note button:hover .line { text-decoration: underline; }
 .note a:focus-visible, .note button:focus-visible { outline: 0; }
 .note a:focus-visible .line, .note button:focus-visible .line { outline: 1px dotted; outline-offset: 2px; }

@@ -4,6 +4,7 @@ const field = document.querySelector('#field');
 const index = document.querySelector('#index');
 const navigation = document.querySelector('#project-links');
 const heading = document.querySelector('h1');
+const description = document.querySelector('#project-description');
 const status = document.querySelector('#status');
 const note = document.createElement('aside');
 note.id = 'annotation';
@@ -48,7 +49,13 @@ function makeCard(item, i) {
   link.addEventListener('click', e => {
     if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
-    if (selected === i) return dismiss();
+    if (selected === i) {
+      if (page !== 'images') return dismiss();
+      const destination = 'project/' + byProject.get(item.project).no;
+      positions.delete(destination);
+      location.hash = destination;
+      return;
+    }
     if (selected < 0) history.pushState({parent:page, fromField:true},'',link.href);
     else history.replaceState({parent:page, fromField:history.state?.fromField},'',link.href);
     select(i);
@@ -85,6 +92,10 @@ function annotate() {
     if (!text) return;
     const node = el(tag, cls);
     if (href) node.href = href;
+    if (cls === 'note-meta') node.addEventListener('click', () => {
+      positions.delete('project/' + project.no);
+      if (page === 'project/' + project.no) window.scrollTo(0, 0);
+    });
     if (cls === 'note-action') {
       node.target = '_blank';
       node.rel = 'noopener';
@@ -93,7 +104,7 @@ function annotate() {
     note.append(node);
     const css = getComputedStyle(node);
     content.push({node, text, font:css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily,
-      leading:Math.ceil(parseFloat(css.fontSize) * 1.22), space});
+      leading:Math.ceil(parseFloat(css.fontSize) * 1.17), space});
   }
   add('a','note-meta',project.name + ' · ' + project.year,0,'#project/' + project.no);
   add('h2','note-title',item.title,3);
@@ -123,6 +134,7 @@ function clearSelection() {
   if (selected >= 0 && cards[selected]) {
     cards[selected].setAttribute('aria-expanded','false');
     cards[selected].removeAttribute('aria-details');
+    cards[selected].href = '#plate/' + visible[selected].number;
   }
   selected = -1;
   note.remove();
@@ -134,6 +146,7 @@ function select(i, reveal = false) {
   const item = visible[i];
   cards[i].setAttribute('aria-expanded','true');
   cards[i].setAttribute('aria-details',note.id);
+  if (page === 'images') cards[i].href = '#project/' + byProject.get(item.project).no;
   cards[i].firstElementChild.src = item.src;
   if (reveal) cards[i].scrollIntoView({block:'center'});
   annotate();
@@ -159,6 +172,8 @@ function render(next) {
   field.replaceChildren(...cards);
   heading.className = project ? '' : 'sr-only';
   heading.textContent = project ? project.no + '  ' + project.name : 'Architecture archive';
+  description.hidden = !project;
+  description.textContent = project?.description || '';
   for (const a of navigation.children) {
     if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -204,7 +219,7 @@ new ResizeObserver(() => {
 }).observe(field);
 
 try {
-  const response = await fetch('archive.json?v=2');
+  const response = await fetch('archive.json?v=3');
   if (!response.ok) throw Error();
   archive = await response.json();
   itemByKey = new Map();
