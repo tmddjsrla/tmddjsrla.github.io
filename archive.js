@@ -1,0 +1,230 @@
+import { arrange, placeText } from './layout.js?v=2';
+
+const field = document.querySelector('#field');
+const index = document.querySelector('#index');
+const navigation = document.querySelector('#project-links');
+const heading = document.querySelector('h1');
+const status = document.querySelector('#status');
+const note = document.createElement('aside');
+note.id = 'annotation';
+note.className = 'note';
+const pen = document.createElement('canvas').getContext('2d');
+const visit = String(Math.random());
+let archive, itemByKey, byProject, mixed;
+let page, visible = [], cards = [], boxes = [], selected = -1, fieldHeight = 0;
+const positions = new Map();
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function mix(items) {
+  const shuffled = items.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const lead = shuffled.findIndex(i => ['Rendering','Model','Photograph'].includes(i.type)
+    && ['large','medium'].includes(i.scale) && i.width / i.height > .7);
+  if (lead > 0) shuffled.unshift(...shuffled.splice(lead, 1));
+  return shuffled;
+}
+
+function makeCard(item, i) {
+  const link = el('a', 'plate');
+  link.href = '#plate/' + item.number;
+  link.setAttribute('aria-label', item.number + ' ' + item.title);
+  link.setAttribute('aria-expanded', 'false');
+  const img = el('img');
+  img.alt = '';
+  img.width = item.width;
+  img.height = item.height;
+  img.decoding = 'async';
+  img.loading = i < 6 ? 'eager' : 'lazy';
+  link.append(img, el('span', 'number', item.number));
+  link.addEventListener('click', e => {
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    if (selected === i) return dismiss();
+    if (selected < 0) history.pushState({parent:page, fromField:true},'',link.href);
+    else history.replaceState({parent:page, fromField:history.state?.fromField},'',link.href);
+    select(i);
+  });
+  return link;
+}
+
+function layout() {
+  const width = field.clientWidth;
+  if (!width || !cards.length) return;
+  const labelHeight = cards[0].lastElementChild.offsetHeight + 2;
+  boxes = arrange(visible, width, page === 'images' ? visit : page, labelHeight, page !== 'images');
+  boxes.forEach((box,i) => {
+    const link = cards[i], img = link.firstElementChild, item = visible[i];
+    link.style.left = box.x + 'px';
+    link.style.top = box.y + 'px';
+    link.style.width = box.w + 'px';
+    const file = box.w * (window.devicePixelRatio || 1) > item.thumbWidth || i === selected ? item.src : item.thumb;
+    if (img.getAttribute('src') !== file) img.src = file;
+  });
+  fieldHeight = Math.max(...boxes.map(b => b.bottom)) + 38;
+  field.style.height = fieldHeight + 'px';
+  if (selected >= 0) annotate();
+}
+
+function annotate() {
+  const item = visible[selected];
+  const project = byProject.get(item.project);
+  note.replaceChildren();
+  note.setAttribute('aria-label', item.number + ' notes');
+  cards[selected].after(note);
+  const content = [];
+  function add(tag, cls, text, space, href) {
+    if (!text) return;
+    const node = el(tag, cls);
+    if (href) node.href = href;
+    if (cls === 'note-action') {
+      node.target = '_blank';
+      node.rel = 'noopener';
+      node.setAttribute('aria-label', 'Open full-resolution plate in a new tab');
+    }
+    note.append(node);
+    const css = getComputedStyle(node);
+    content.push({node, text, font:css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily,
+      leading:Math.ceil(parseFloat(css.fontSize) * 1.22), space});
+  }
+  add('a','note-meta',project.name + ' · ' + project.year,0,'#project/' + project.no);
+  add('h2','note-title',item.title,3);
+  add('p','', [item.caption, item.detail].filter(Boolean).join(' '),2);
+  const credit = item.credit || (project.credit.includes('Team') ? project.credit : '');
+  add('p','note-credit',credit,3);
+  add('a','note-action','full size',4,item.src);
+  const anchor = boxes[selected];
+  const fieldTop = field.getBoundingClientRect().top;
+  const readY = Math.max(anchor.y, Math.min(anchor.bottom, -fieldTop + 12));
+  const plan = placeText(field.clientWidth, {...anchor,readY}, boxes, content, (part, text) => {
+    pen.font = part.font;
+    return pen.measureText(text).width;
+  });
+  if (!plan) return;
+  plan.lines.forEach((line,i) => {
+    const span = el('span','line',line.text + ' ');
+    span.style.left = line.x + 'px';
+    span.style.top = line.y + 'px';
+    span.style.setProperty('--wait', Math.min(i, 8) * 13 + 'ms');
+    content[line.pi].node.append(span);
+  });
+  field.style.height = Math.max(fieldHeight, plan.bottom + 24) + 'px';
+}
+
+function clearSelection() {
+  if (selected >= 0 && cards[selected]) {
+    cards[selected].setAttribute('aria-expanded','false');
+    cards[selected].removeAttribute('aria-details');
+  }
+  selected = -1;
+  note.remove();
+  field.style.height = fieldHeight + 'px';
+}
+function select(i, reveal = false) {
+  clearSelection();
+  selected = i;
+  const item = visible[i];
+  cards[i].setAttribute('aria-expanded','true');
+  cards[i].setAttribute('aria-details',note.id);
+  cards[i].firstElementChild.src = item.src;
+  if (reveal) cards[i].scrollIntoView({block:'center'});
+  annotate();
+  document.title = item.number + ' ' + item.title + ' · ' + item.project;
+}
+function dismiss() {
+  if (history.state?.fromField) history.back();
+  else {
+    history.replaceState(null,'','#' + page);
+    route();
+  }
+}
+
+function render(next) {
+  const project = archive.projects.find(p => next === 'project/' + p.no);
+  next = project ? next : 'images';
+  if (next === page) return;
+  if (page) positions.set(page, window.scrollY);
+  clearSelection();
+  page = next;
+  visible = project ? archive.items.filter(i => i.project === project.name) : mixed;
+  cards = visible.map(makeCard);
+  field.replaceChildren(...cards);
+  heading.className = project ? '' : 'sr-only';
+  heading.textContent = project ? project.no + '  ' + project.name : 'Architecture archive';
+  for (const a of navigation.children) {
+    if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
+  layout();
+  window.scrollTo(0, positions.get(page) || 0);
+}
+
+function route() {
+  const hash = location.hash.slice(1);
+  const [kind,key] = hash.split('/');
+  const item = (kind === 'plate' || kind === 'image') && itemByKey.get(key);
+  index.open = hash === 'projects';
+  if (item) {
+    const p = byProject.get(item.project);
+    const parent = history.state?.parent;
+    const next = parent === 'images' || parent === 'project/' + p.no ? parent : 'project/' + p.no;
+    const direct = next !== page;
+    render(next);
+    return select(visible.indexOf(item), direct || !history.state?.fromField);
+  }
+  clearSelection();
+  render(hash);
+  document.title = heading.textContent + ' · Seungeon Kim';
+}
+
+document.addEventListener('click', e => {
+  if (!index.contains(e.target)) index.open = false;
+  if (selected >= 0 && !e.target.closest('a, summary, nav, .note')) dismiss();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (index.open) { index.open = false; index.querySelector('summary').focus(); }
+  else if (selected >= 0) { cards[selected].focus({preventScroll:true}); dismiss(); }
+});
+navigation.addEventListener('click', () => { index.open = false; });
+let lastWidth;
+new ResizeObserver(() => {
+  if (lastWidth !== field.clientWidth) {
+    lastWidth = field.clientWidth;
+    layout();
+  }
+}).observe(field);
+
+try {
+  const response = await fetch('archive.json?v=2');
+  if (!response.ok) throw Error();
+  archive = await response.json();
+  itemByKey = new Map();
+  byProject = new Map(archive.projects.map(p => [p.name,p]));
+  for (const item of archive.items) {
+    for (const key of [item.number,item.id,...(item.aliases || [])]) itemByKey.set(key,item);
+  }
+  mixed = mix(archive.items);
+  for (const p of [{no:'',name:'all'}, ...archive.projects]) {
+    const link = el('a');
+    link.href = p.no ? '#project/' + p.no : '#images';
+    link.append(el('span','',p.no), el('span','',p.name));
+    navigation.append(link);
+  }
+  status.hidden = true;
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  window.addEventListener('hashchange',route);
+  route();
+} catch (error) {
+  status.hidden = false;
+  status.textContent = 'The archive could not be loaded. Reload to try again.';
+  console.error(error);
+}
