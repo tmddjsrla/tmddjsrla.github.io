@@ -1,0 +1,17 @@
+.publish-dialog { max-width: min(410px, calc(100% - 28px)); max-height: 88dvh; margin: auto; padding: 21px 23px; color: #171717; background: #fff; border: 1px solid #c8c8c2; font-size: 13px; line-height: 1.5; }
+.publish-dialog::backdrop { background: rgb(30 30 26 / 25%); }
+.publish-heading, .publish-steps { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.publish-heading h2 { margin: 0; font-size: 17px; }
+.publish-dialog p { margin: 10px 0; word-break: keep-all; }
+.publish-dialog a { text-decoration: underline; text-underline-offset: 2px; }
+.publish-dialog button { padding: 5px 9px; border: 1px solid #c8c8c2; background: #fff; color: inherit; }
+.publish-dialog button:disabled { opacity: .5; }
+.publish-steps { justify-content: flex-start; font-size: 13px; margin-top: 17px; }
+.publish-help, .direct-publish p { color: #555; font-size: 12px; }
+.publish-dialog input, .publish-dialog textarea { display: block; width: 100%; margin: 5px 0 9px; padding: 6px; }
+.publish-dialog [hidden] { display: none; }
+.publish-dialog details { margin: 16px 0 10px; }
+.publish-dialog summary { cursor: pointer; }
+.publish-dialog [data-status]:empty { margin: 0; }
+.publish-dialog .failed { color: #9b3324; }
+.publish-dialog [data-action="download"], .publish-dialog [data-action="check"] { border: none; padding-left: 0; text-decoration: underline; text-underline-offset: 2px; font-size: 12px; }

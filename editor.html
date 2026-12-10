@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f2">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta name="robots" content="noindex">
+  <title>배치 편집 · Seungeon Kim</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="publish.css">
+  <script type="module" src="editor.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="identity"><h1>배치 편집</h1><span lang="en">Seungeon Kim</span></div>
+    <div class="bar-actions">
+      <span id="save-state" role="status">불러오는 중…</span>
+      <a id="preview" class="action" href="./editor-preview.html#images" target="_blank" rel="noopener">미리보기 <span aria-hidden="true">↗</span></a>
+      <button id="publish-open" class="action primary" type="button" disabled>공개 반영</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="controls" aria-label="배치 도구">
+      <section class="view-control">
+        <label class="section-title" for="scope">편집 화면</label>
+        <select id="scope" disabled><option value="images">전체 이미지</option></select>
+        <fieldset id="device-choice" disabled>
+          <legend class="sr-only">화면 크기</legend>
+          <label><input type="radio" name="device" value="desktop" checked><span>데스크톱</span></label>
+          <label><input type="radio" name="device" value="mobile"><span>모바일</span></label>
+        </fieldset>
+      </section>
+      <details class="inspector" open>
+        <summary class="section-title">선택 도판</summary>
+        <div class="inspector-body">
+          <label class="sr-only" for="plate-choice">도판 선택</label>
+          <select id="plate-choice" disabled><option value="">도판 선택…</option></select>
+          <p id="selection-name" class="selected-name"></p>
+          <form id="geometry" aria-label="도판 위치와 크기">
+            <fieldset id="fields" disabled>
+              <legend class="sr-only">기준 화면의 픽셀 좌표</legend>
+              <label for="pos-x">가로 위치</label><input id="pos-x" type="number" min="0" step="any" required><span>px</span>
+              <label for="pos-y">세로 위치</label><input id="pos-y" type="number" min="0" step="any" required><span>px</span>
+              <label for="plate-width">너비</label><input id="plate-width" type="number" min="1" step="any" required><span>px</span>
+            </fieldset>
+          </form>
+          <p class="instructions">도판을 끌어 옮기거나 오른쪽 아래 모서리를 끌어 크기를 바꾸세요. 방향키로 1px, Shift와 함께 누르면 10px씩 이동합니다.</p>
+        </div>
+      </details>
+      <div class="history">
+        <button id="undo" type="button" disabled>↶ 실행 취소</button>
+        <button id="reset-view" type="button" disabled>기본 배치로</button>
+      </div>
+    </aside>
+    <section class="work-area" aria-label="편집 캔버스">
+      <div class="stage-info"><span id="view-title">전체 이미지</span><span id="view-size"></span></div>
+      <div id="scroll-area" tabindex="0" aria-label="도판 캔버스 스크롤">
+        <div id="stage-wrap"><div id="stage" aria-label="도판 배치"></div></div>
+      </div>
+    </section>
+  </main>
+  <noscript>배치 편집기는 자바스크립트를 사용합니다.</noscript>
+</body>
+</html>

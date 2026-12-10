@@ -1,8 +1,23 @@
-import { arrange, placeText } from './layout.js?v=2';
+import { placeText } from './layout.js?v=2';
+import { deviceForWidth, editorItems, hasAuthoredView, layoutForView } from './edition-layout.js';
 
 const field = document.querySelector('#field');
 const index = document.querySelector('#index');
 const navigation = document.querySelector('#project-links');
+const indexToggle = document.querySelector('#index-toggle');
+const indexMenu = document.querySelector('#index-menu');
+
+function setIndex(open) {
+  index.classList.toggle('is-open', open);
+  indexToggle.setAttribute('aria-expanded', String(open));
+  indexMenu.inert = !open;
+}
+indexToggle.addEventListener('click', () => setIndex(indexMenu.inert));
+document.querySelector('#signature').addEventListener('click', () => {
+  setIndex(false);
+  positions.delete('images');
+  if (page === 'images') window.scrollTo(0, 0);
+});
 const heading = document.querySelector('h1');
 const description = document.querySelector('#project-description');
 const status = document.querySelector('#status');
@@ -10,8 +25,9 @@ const note = document.createElement('aside');
 note.id = 'annotation';
 note.className = 'note';
 const pen = document.createElement('canvas').getContext('2d');
-const visit = String(Math.random());
-let archive, itemByKey, byProject, mixed;
+const preview = new URLSearchParams(location.search).get('preview') === '1';
+const visit = preview ? 'images' : String(Math.random());
+let archive, itemByKey, byProject, mixed, editorMix, edition, readingOrder;
 let page, visible = [], cards = [], boxes = [], selected = -1, fieldHeight = 0;
 const positions = new Map();
 
@@ -22,16 +38,23 @@ function el(tag, className, text) {
   return node;
 }
 
-function mix(items) {
-  const shuffled = items.slice();
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+async function readEdition() {
+  if (preview) {
+    try {
+      const { loadEdition } = await import('./edition-store.js');
+      const { published, draft } = await loadEdition();
+      return draft ?? published;
+    } catch {
+      // A failed preview can still display the published arrangement.
+    }
   }
-  const lead = shuffled.findIndex(i => ['Rendering','Model','Photograph'].includes(i.type)
-    && ['large','medium'].includes(i.scale) && i.width / i.height > .7);
-  if (lead > 0) shuffled.unshift(...shuffled.splice(lead, 1));
-  return shuffled;
+  try {
+    const response = await fetch('./layout-overrides.json', { cache: 'no-store' });
+    if (response.ok) return await response.json();
+  } catch {
+    // A missing optional edition leaves the original gallery usable.
+  }
+  return { version: 1, views: {} };
 }
 
 function makeCard(item, i) {
@@ -67,7 +90,24 @@ function layout() {
   const width = field.clientWidth;
   if (!width || !cards.length) return;
   const labelHeight = cards[0].lastElementChild.offsetHeight + 2;
-  boxes = arrange(visible, width, page === 'images' ? visit : page, labelHeight, page !== 'images');
+  const device = deviceForWidth(width);
+  const authoredHome = page === 'images' && hasAuthoredView(visible, page, device, edition);
+  if (authoredHome) {
+    // Use the editor's order when placing new catalogue items after an edition.
+    const arranged = layoutForView(editorMix, width, page, device, edition, labelHeight);
+    const byId = new Map(editorMix.map((item, i) => [item.id, arranged[i]]));
+    boxes = visible.map(item => byId.get(item.id));
+  } else {
+    boxes = layoutForView(visible, width, page, device, edition, labelHeight, page === 'images' ? visit : page);
+  }
+  const order = cards.map((_, i) => i);
+  if (authoredHome) order.sort((a, b) => boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x);
+  if (!order.every((n, i) => n === readingOrder[i])) {
+    const focus = document.activeElement;
+    field.replaceChildren(...order.map(i => cards[i]));
+    if (field.contains(focus)) focus.focus({ preventScroll: true });
+    readingOrder = order;
+  }
   boxes.forEach((box,i) => {
     const link = cards[i], img = link.firstElementChild, item = visible[i];
     link.style.left = box.x + 'px';
@@ -167,8 +207,9 @@ function render(next) {
   if (page) positions.set(page, window.scrollY);
   clearSelection();
   page = next;
-  visible = project ? archive.items.filter(i => i.project === project.name) : mixed;
+  visible = project ? editorItems(archive, next) : mixed;
   cards = visible.map(makeCard);
+  readingOrder = cards.map((_, i) => i);
   field.replaceChildren(...cards);
   heading.className = project ? '' : 'sr-only';
   heading.textContent = project ? project.no + '  ' + project.name : 'Architecture archive';
@@ -186,7 +227,7 @@ function route() {
   const hash = location.hash.slice(1);
   const [kind,key] = hash.split('/');
   const item = (kind === 'plate' || kind === 'image') && itemByKey.get(key);
-  index.open = hash === 'projects';
+  setIndex(hash === 'projects');
   if (item) {
     const p = byProject.get(item.project);
     const parent = history.state?.parent;
@@ -201,15 +242,15 @@ function route() {
 }
 
 document.addEventListener('click', e => {
-  if (!index.contains(e.target)) index.open = false;
-  if (selected >= 0 && !e.target.closest('a, summary, nav, .note')) dismiss();
+  if (!index.contains(e.target)) setIndex(false);
+  if (selected >= 0 && !e.target.closest('a, button, nav, .note')) dismiss();
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (index.open) { index.open = false; index.querySelector('summary').focus(); }
+  if (!indexMenu.inert) { setIndex(false); indexToggle.focus(); }
   else if (selected >= 0) { cards[selected].focus({preventScroll:true}); dismiss(); }
 });
-navigation.addEventListener('click', () => { index.open = false; });
+navigation.addEventListener('click', () => { setIndex(false); });
 let lastWidth;
 new ResizeObserver(() => {
   if (lastWidth !== field.clientWidth) {
@@ -219,7 +260,8 @@ new ResizeObserver(() => {
 }).observe(field);
 
 try {
-  const response = await fetch('archive.json?v=3');
+  const [response, settings] = await Promise.all([fetch('archive.json?v=3'), readEdition()]);
+  edition = settings;
   if (!response.ok) throw Error();
   archive = await response.json();
   itemByKey = new Map();
@@ -227,7 +269,8 @@ try {
   for (const item of archive.items) {
     for (const key of [item.number,item.id,...(item.aliases || [])]) itemByKey.set(key,item);
   }
-  mixed = mix(archive.items);
+  editorMix = editorItems(archive, 'images');
+  mixed = preview ? editorMix : editorItems(archive, 'images', visit);
   for (const p of [{no:'',name:'all'}, ...archive.projects]) {
     const link = el('a');
     link.href = p.no ? '#project/' + p.no : '#images';
@@ -237,6 +280,17 @@ try {
   status.hidden = true;
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('hashchange',route);
+  if (preview) {
+    let revision = 0;
+    window.addEventListener('storage', async () => {
+      const current = ++revision;
+      const updated = await readEdition();
+      if (current === revision) {
+        edition = updated;
+        layout();
+      }
+    });
+  }
   route();
 } catch (error) {
   status.hidden = false;

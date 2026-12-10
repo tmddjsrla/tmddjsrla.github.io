@@ -7,15 +7,21 @@
 <meta name="description" content="An open field of architectural drawings, studies and photographs by Seungeon Kim.">
 <title>Architecture archive · Seungeon Kim</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="archive.css?v=3">
-<script src="archive.js?v=3" type="module"></script>
+<link rel="stylesheet" href="archive.css?v=4">
+<script src="archive.js?v=4" type="module"></script>
 </head>
 <body>
 <header>
-  <details id="index">
-    <summary>index</summary>
-    <nav id="project-links" aria-label="Project index"></nav>
-  </details>
+  <a id="signature" href="#images" aria-label="KIMSEUNGEON · all works">KIMSEUNGEON</a>
+  <div id="index">
+    <button id="index-toggle" type="button" aria-expanded="false" aria-controls="index-menu">index</button>
+    <div id="index-menu" inert>
+      <div class="menu-inner">
+        <nav id="project-links" aria-label="Project index"></nav>
+        <a class="edit-link" href="editor.html">edit layout</a>
+      </div>
+    </div>
+  </div>
   <div class="project-intro">
     <h1 id="location-name" class="sr-only">Architecture archive</h1>
     <p id="project-description" hidden></p>
