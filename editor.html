@@ -3,63 +3,59 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f5f2">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta name="theme-color" content="#fafaf8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://kse-architecture-archive.hsagpt.chatgpt.site; img-src 'self' https://kse-architecture-archive.hsagpt.chatgpt.site blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="robots" content="noindex">
   <title>배치 편집 · Seungeon Kim</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="editor.css?v=2">
-  <link rel="stylesheet" href="publish.css">
-  <script type="module" src="editor.js?v=2"></script>
+  <link rel="stylesheet" href="editor.css?v=4">
+  <script type="module" src="editor.js?v=4"></script>
 </head>
 <body>
   <header class="bar">
-    <div class="identity"><h1>배치 편집</h1><span lang="en">Seungeon Kim</span></div>
+    <div class="identity"><a href="./" lang="en">KIMSEUNGEON</a><h1>배치 편집</h1></div>
     <div class="bar-actions">
       <span id="save-state" role="status">불러오는 중…</span>
-      <a id="preview" class="action" href="./editor-preview.html#images" target="_blank" rel="noopener">미리보기 <span aria-hidden="true">↗</span></a>
-      <button id="publish-open" class="action primary" type="button" disabled>공개 반영</button>
+      <a id="preview" class="action" href="editor-preview.html" target="_blank" rel="noopener">미리보기 ↗</a>
+      <button id="publish-open" class="action primary" type="button" disabled>저장</button>
     </div>
   </header>
-  <main class="workspace">
+  <main id="workspace" class="workspace">
     <aside class="controls" aria-label="배치 도구">
       <section class="view-control">
-        <label class="section-title" for="scope">편집 화면</label>
-        <select id="scope" disabled><option value="images">전체 이미지</option></select>
-        <fieldset id="device-choice" disabled>
-          <legend class="sr-only">화면 크기</legend>
-          <label><input type="radio" name="device" value="desktop" checked><span>데스크톱</span></label>
-          <label><input type="radio" name="device" value="mobile"><span>모바일</span></label>
-        </fieldset>
+        <label class="section-title" for="scope">프로젝트</label>
+        <select id="scope" disabled></select>
+        <button class="action" id="add-images" type="button" disabled>+ 이미지 추가</button>
+        <input hidden type="file" accept="image/*" id="file-choice" multiple>
       </section>
+      <fieldset id="device-choice" disabled>
+        <legend class="sr-only">화면 미리보기</legend>
+        <label><input type="radio" name="device" value="desktop" checked><span>데스크톱</span></label>
+        <label><input type="radio" name="device" value="mobile"><span>모바일</span></label>
+      </fieldset>
       <details class="inspector" open>
         <summary class="section-title">선택 도판</summary>
         <div class="inspector-body">
           <label class="sr-only" for="plate-choice">도판 선택</label>
-          <select id="plate-choice" disabled><option value="">도판 선택…</option></select>
-          <p id="selection-name" class="selected-name"></p>
-          <form id="geometry" aria-label="도판 위치와 크기">
-            <fieldset id="fields" disabled>
-              <legend class="sr-only">기준 화면의 픽셀 좌표</legend>
-              <label for="pos-x">가로 위치</label><input id="pos-x" type="number" min="0" step="any" required><span>px</span>
-              <label for="pos-y">세로 위치</label><input id="pos-y" type="number" min="0" step="any" required><span>px</span>
-              <label for="plate-width">너비</label><input id="plate-width" type="number" min="1" step="any" required><span>px</span>
-              <label class="sr-only" for="width-slider">도판 너비 조절</label>
-              <input id="width-slider" type="range" min="1" max="1180" step="1">
-            </fieldset>
-          </form>
-          <p class="instructions">도판을 선택하고 끌어 옮기세요. 슬라이더나 오른쪽 아래 모서리로 크기를 조절할 수 있어요. 도판에서 방향키를 누르면 1px, Shift와 함께 누르면 10px씩 이동합니다.</p>
+          <select id="plate-choice" disabled><option value="">도판을 선택하세요</option></select>
+          <fieldset id="fields" disabled>
+            <label for="width-slider">이미지 크기</label><output id="width-value" for="width-slider"></output>
+            <input id="width-slider" type="range" min="1" max="100" step="0.1">
+            <label for="order-position">프로젝트 순서</label><input id="order-position" type="number" min="1" step="1" inputmode="numeric">
+          </fieldset>
         </div>
       </details>
       <div class="history">
-        <button id="undo" type="button" disabled>↶ 실행 취소</button>
-        <button id="reset-view" type="button" disabled>기본 배치로</button>
+        <button type="button" class="action" id="undo" disabled>↶ 실행 취소</button>
+        <button type="button" class="action" id="reset-view" disabled>기본 배치</button>
       </div>
+      <p class="instructions">도판을 끌어 순서를 바꾸세요. 위에서 아래로, 같은 높이에서는 왼쪽부터 번호가 붙어요. 도판 모서리를 끌면 크기가 바뀝니다.</p>
     </aside>
     <section class="work-area" aria-label="편집 캔버스">
-      <div class="stage-info"><span id="view-title">전체 이미지</span><span id="view-size"></span></div>
-      <div id="scroll-area" tabindex="0" aria-label="도판 캔버스 스크롤">
+      <div class="stage-info"><span id="view-title"></span><span id="view-size" aria-live="polite"></span></div>
+      <div id="scroll-area" tabindex="0" aria-label="이미지를 놓을 프로젝트 캔버스">
         <div id="stage-wrap"><div id="stage" aria-label="도판 배치"></div></div>
+        <span class="drop-prompt" aria-hidden="true">이 위치에 이미지 추가</span>
       </div>
     </section>
   </main>

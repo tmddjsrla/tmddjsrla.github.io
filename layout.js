@@ -1,10 +1,10 @@
 // Plate sizes describe the reading distance of the work itself.
 const scales = {
-  tiny:   { desktop: [.040, .075], mobile: [.14, .22], height: .15 },
-  small:  { desktop: [.095, .16],  mobile: [.25, .37], height: .29 },
-  medium: { desktop: [.18, .29],   mobile: [.40, .56], height: .42 },
-  large:  { desktop: [.31, .47],   mobile: [.57, .76], height: .62 },
-  wide:   { desktop: [.53, .76],   mobile: [.81, .98], height: .79 }
+  tiny:   { min: .040, max: .075, height: .15 },
+  small:  { min: .095, max: .16, height: .29 },
+  medium: { min: .18, max: .29, height: .42 },
+  large:  { min: .31, max: .47, height: .62 },
+  wide:   { min: .53, max: .76, height: .79 }
 };
 
 function randomFor(key) {
@@ -32,24 +32,40 @@ function clearSpans(width, boxes, y, height, gap) {
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
+// Fractions are authored once at a desktop reading distance. A continuous
+// curve gives small details more of the page on a phone without changing
+// their relative sizes or creating jumps at device breakpoints.
+function sizeExponent(width) {
+  return 1 - .4 * clamp((850 - width) / 440, 0, 1);
+}
+
+export function widthFromFraction(fraction, width) {
+  return width * Math.pow(clamp(fraction, 0, 1), sizeExponent(width));
+}
+
+export function fractionFromWidth(pixels, width) {
+  return Math.pow(clamp(pixels / width, 0, 1), 1 / sizeExponent(width));
+}
+
+function plateWidth(item, width) {
+  if (Number.isFinite(item.displayWidth) && item.displayWidth > 0) {
+    return Math.max(1, Math.round(widthFromFraction(item.displayWidth, width)));
+  }
+  const scale = scales[item.scale] || scales.medium;
+  const variation = randomFor(item.id)();
+  const fraction = Math.min(scale.min + variation * (scale.max - scale.min), scale.height * item.width / item.height);
+  return Math.max(1, Math.round(Math.min(item.width, widthFromFraction(fraction, width))));
+}
+
 export function arrange(items, width, seed, labelHeight, grouped) {
   const boxes = [];
   const pockets = [];
   const base = Math.min(width, 1700);
-  const smallScreen = clamp((850 - width) / 440, 0, 1);
   let y = 0;
   for (const [i, item] of items.entries()) {
     const rand = randomFor(seed + '/' + item.id);
-    const scale = scales[item.scale] || scales.medium;
-    const variation = rand();
-    const desktop = scale.desktop[0] + variation * (scale.desktop[1] - scale.desktop[0]);
-    const mobile = scale.mobile[0] + variation * (scale.mobile[1] - scale.mobile[0]);
-    const ratio = item.width / item.height;
-    const lead = !grouped && i === 0;
-    const heightLimit = lead ? clamp(width * .32, 168, 380) : Math.max(185, base * (scale.height + .55 * smallScreen));
-    const widthLimit = lead ? width * (.54 + smallScreen * .30) : width;
-    const w = Math.max(1, Math.round(Math.min(item.width, base * (desktop + (mobile - desktop) * smallScreen), heightLimit * ratio, widthLimit)));
-    const h = Math.ceil(w / ratio) + labelHeight;
+    const w = plateWidth(item, width);
+    const h = Math.ceil(w * item.height / item.width) + labelHeight;
     const gap = Math.round(clamp(width * (.012 + rand() * .018), 12, 40));
     const previous = boxes[i - 1];
     if (previous) {
@@ -61,7 +77,7 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     // Two notes can use the same patch because only one is visible at a time.
     const pocketW = Math.min(width, Math.round(clamp(width * (.19 + rand() * .14), 108, 260)));
     const chars = [item.project, item.title, item.caption, item.detail, item.credit].filter(Boolean).join(' ').length;
-    const pocketH = Math.ceil((5 + chars * 4.2 / Math.max(60, pocketW - 12)) * 10);
+    const pocketH = Math.ceil((5 + chars * 5.8 / Math.max(60, pocketW - 12)) * 14);
     const offsets = [
       {dx:w + 11, dy:4}, {dx:-pocketW - 11, dy:4},
       {dx:0, dy:h + 10}, {dx:w-pocketW, dy:h + 10}

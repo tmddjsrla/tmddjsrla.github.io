@@ -1,205 +1,332 @@
-const filename = 'layout-overrides.json';
-const repository = 'tmddjsrla/tmddjsrla.github.io';
-const branch = 'main';
-const endpoint = 'https://api.github.com/repos/' + repository + '/contents/' + filename;
-const draftKey = repository + ':' + branch + ':layout-draft-v1';
+export const API_BASE = 'https://kse-architecture-archive.hsagpt.chatgpt.site/api/portfolio';
+const draftKey = 'tmddjsrla/tmddjsrla.github.io:main:layout-draft-v1';
+const publishedKey = 'portfolio:published-v2';
+const publishedCache = 'portfolio:last-published-edition';
+const uploadDirectory = 'media/uploads/';
+const localImages = new Map();
+const uploadId = /^upload-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+let database;
+let preferredType;
 
 export function emptyEdition() {
-  return { version: 1, views: {} };
+  return { version: 2, projects: {}, uploads: [] };
 }
 
-function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function onlyKeys(value, names) {
-  return isRecord(value) && Object.keys(value).every(key => names.includes(key));
-}
-
-function invalid() {
-  throw new Error('The layout file does not match the supported version 1 format.');
-}
-
-// Stable key order lets us compare documents independently of JSON formatting.
-// Empty device and view maps carry no overrides.
-function normalized(doc) {
-  if (!onlyKeys(doc, ['version', 'views']) || doc.version !== 1 || !isRecord(doc.views)) invalid();
-  const clean = emptyEdition();
-  for (const scope of Object.keys(doc.views).sort()) {
-    const view = doc.views[scope];
-    if (!/^(images|project\/\d{2})$/.test(scope) || !onlyKeys(view, ['desktop', 'mobile'])) invalid();
-    const devices = {};
-    for (const device of Object.keys(view).sort()) {
-      const entry = view[device];
-      if (!onlyKeys(entry, ['plates']) || !isRecord(entry.plates)) invalid();
-      const plates = {};
-      for (const id of Object.keys(entry.plates).sort()) {
-        const plate = entry.plates[id];
-        if (!/^[\p{L}\p{N}][\p{L}\p{N}_.-]*$/u.test(id) ||
-            ['constructor', 'prototype'].includes(id) || !onlyKeys(plate, ['x', 'y', 'w'])) invalid();
-        const { x, y, w } = plate;
-        if (![x, y, w].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 ||
-            w > 1 || x + w > 1.000001) invalid();
-        plates[id] = { x, y, w };
-      }
-      if (Object.keys(plates).length) devices[device] = { plates };
+function migrate(previous, archive) {
+  const edition = emptyEdition();
+  const plateMap = scope => {
+    const view = previous.views?.[scope];
+    return { ...view?.mobile?.plates, ...view?.desktop?.plates };
+  };
+  const home = plateMap('images');
+  for (const project of archive.projects) {
+    const projectPlates = plateMap('project/' + project.no);
+    const items = archive.items.filter(item => item.project === project.name);
+    const sorted = items.filter(item => projectPlates[item.id]).sort((a, b) => {
+      const first = projectPlates[a.id], second = projectPlates[b.id];
+      return first.y - second.y || first.x - second.x;
+    });
+    const widths = {};
+    for (const item of items) {
+      const width = (projectPlates[item.id] || home[item.id])?.w;
+      if (Number.isFinite(width) && width > 0 && width <= 1) widths[item.id] = width;
     }
-    if (Object.keys(devices).length) clean.views[scope] = devices;
+    if (sorted.length || Object.keys(widths).length) {
+      edition.projects[project.no] = { order: sorted.map(item => item.id), widths };
+    }
   }
-  return clean;
+  return edition;
 }
 
-function same(a, b) {
-  return JSON.stringify(a) === JSON.stringify(b);
+function editionFrom(value, archive) {
+  if (value?.version === 1) return migrate(value, archive);
+  if (value?.version !== 2 || !value.projects || Array.isArray(value.projects) || !Array.isArray(value.uploads)) {
+    throw new Error('지원하지 않는 배치 형식입니다.');
+  }
+  return value;
 }
 
-function formatted(doc) {
-  return JSON.stringify(doc, null, 2) + '\n';
+function openDatabase() {
+  if (!database) {
+    database = new Promise((resolve, reject) => {
+      const request = indexedDB.open('portfolio-draft-images', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('images', {keyPath: 'id'});
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch(error => { database = undefined; throw error; });
+  }
+  return database;
+}
+
+async function storedImage(id) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('images').objectStore('images').get(id);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function storeImage(record) {
+  const db = await openDatabase();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('images', 'readwrite');
+    tx.objectStore('images').put(record);
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error('이미지를 보관할 수 없습니다.'));
+  });
+}
+
+async function releaseUploaded(items) {
+  if (!items.length) return;
+  const db = await openDatabase();
+  const tx = db.transaction('images', 'readwrite');
+  await new Promise((resolve, reject) => {
+    for (const {id} of items) tx.objectStore('images').delete(id);
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+  });
+  for (const {id} of items) {
+    const cached = localImages.get(id);
+    if (cached) {
+      URL.revokeObjectURL(cached.src);
+      URL.revokeObjectURL(cached.thumb);
+      localImages.delete(id);
+    }
+  }
+}
+
+function cacheImage(record) {
+  if (!record || localImages.has(record.id)) return;
+  localImages.set(record.id, {
+    src: URL.createObjectURL(record.full),
+    thumb: URL.createObjectURL(record.small)
+  });
+}
+
+function rasterType() {
+  if (!preferredType) {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 1;
+    preferredType = probe.toDataURL('image/webp').startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+  }
+  return preferredType;
+}
+
+async function encodeImage(image, edge, quality, type) {
+  const ratio = Math.min(1, edge / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  if (type === 'image/jpeg') {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, type, quality));
+  if (!blob || blob.type !== type) throw new Error('이미지를 변환할 수 없습니다.');
+  return { blob, width: canvas.width, height: canvas.height };
+}
+
+// Both renditions reach IndexedDB before the item can be included in a saved draft.
+export async function stageImage(file, project) {
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await image.decode();
+    const type = rasterType(), suffix = type === 'image/webp' ? '.webp' : '.jpg';
+    const full = await encodeImage(image, 3200, .92, type);
+    const small = await encodeImage(image, 720, .86, type);
+    const id = 'upload-' + crypto.randomUUID();
+    const record = {id, full: full.blob, small: small.blob};
+    await storeImage(record);
+    cacheImage(record);
+    return {
+      id, project, filename: file.name,
+      src: uploadDirectory + id + suffix, thumb: uploadDirectory + id + '.thumb' + suffix,
+      width: full.width, height: full.height, thumbWidth: small.width,
+      title: '', caption: '', detail: ''
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function applyEdition(archive, edition) {
+  const uploads = edition.uploads.map(item => {
+    const local = localImages.get(item.id);
+    return { scale: 'medium', type: '', group: item.project + '/' + item.id, ...item,
+      src: local?.src || mediaUrl(item.src), thumb: local?.thumb || mediaUrl(item.thumb) };
+  });
+  const all = archive.items.concat(uploads);
+  const items = [];
+  for (const project of archive.projects) {
+    const settings = edition.projects[project.no];
+    const group = new Map(all.filter(item => item.project === project.name).map(item => [item.id, item]));
+    const ids = new Set([...(settings?.order || []), ...group.keys()]);
+    let index = 0;
+    for (const id of ids) {
+      const item = group.get(id);
+      if (!item) continue;
+      items.push({ ...item, number: project.no + '.' + String(++index).padStart(2, '0'),
+        displayWidth: settings?.widths?.[id] });
+    }
+  }
+  return { ...archive, items };
 }
 
 export function clearDraft() {
+  try { localStorage.removeItem(draftKey); return true; }
+  catch { return false; }
+}
+
+export function saveDraft(draft, base) {
   try {
-    localStorage.removeItem(draftKey);
+    localStorage.setItem(draftKey, JSON.stringify({draft, base}));
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
-export function saveDraft(doc, base) {
-  const draft = normalized(doc);
-  const baseline = normalized(base);
-  if (same(draft, baseline)) return clearDraft();
-  try {
-    localStorage.setItem(draftKey, JSON.stringify({ draft, base: baseline }));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function loadEdition() {
-  let published = emptyEdition();
-  try {
-    const response = await fetch('./' + filename, { cache: 'no-store' });
-    if (response.ok) published = normalized(await response.json());
-  } catch {
-    // A missing or unreadable optional layout leaves the automatic arrangement in place.
-  }
-  try {
-    const saved = JSON.parse(localStorage.getItem(draftKey));
-    if (saved) {
-      const base = normalized(saved.base);
-      const draft = normalized(saved.draft);
-      return { published, draft, base };
-    }
-  } catch {
-    // Storage may be unavailable, or contain a draft from an interrupted edit.
-  }
-  return { published, draft: normalized(published), base: normalized(published) };
-}
-
-function githubFailure(status) {
-  if (status === 401) return new Error('GitHub could not authenticate this token.');
-  if (status === 403) return new Error('GitHub denied this request. Check repository Contents access and the API rate limit.');
-  return new Error('GitHub could not complete the layout request (HTTP ' + status + ').');
-}
-
-function conflict() {
-  const error = new Error('Another layout was published after this draft began. Download your draft and reload the published layout before editing again.');
-  error.code = 'conflict';
-  return error;
-}
-
-function validSha(sha) {
-  return typeof sha === 'string' && /^(?:[a-f\d]{40}|[a-f\d]{64})$/i.test(sha);
-}
-
-function githubOptions(token) {
-  const headers = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28'
-  };
-  if (token) headers.Authorization = 'Bearer ' + token;
-  return { headers, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
-}
-
-function needsUpdate(desired, baseline, remote) {
-  if (same(desired, remote)) return false;
-  if (!same(baseline, remote)) throw conflict();
-  return true;
-}
-
-async function readRemote(options) {
-  const response = await fetch(endpoint + '?ref=' + branch, options);
-  if (response.status === 404) return { doc: emptyEdition(), sha: null };
-  if (!response.ok) throw githubFailure(response.status);
-  const file = await response.json();
-  if (file.type !== 'file' || file.encoding !== 'base64' || typeof file.content !== 'string' ||
-      !validSha(file.sha)) {
-    throw new Error('GitHub did not return a readable layout file.');
-  }
-  const bytes = Uint8Array.from(atob(file.content), char => char.charCodeAt(0));
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  return { doc: normalized(JSON.parse(text)), sha: file.sha };
-}
-
-export async function prepareGithubEdit(doc, base) {
-  const desired = normalized(doc);
-  const baseline = normalized(base);
-  const remote = await readRemote(githubOptions());
-  if (!needsUpdate(desired, baseline, remote.doc)) return { unchanged: true };
-  return {
-    unchanged: false,
-    text: formatted(desired),
-    editUrl: 'https://github.com/' + repository + '/edit/' + branch + '/' + filename
-  };
-}
-
-export async function publishEdition(doc, base, token) {
-  const desired = normalized(doc);
-  const baseline = normalized(base);
-  const secret = typeof token === 'string' ? token.trim() : '';
-  if (!secret || /[^!-~]/.test(secret)) throw new Error('Enter a valid GitHub token to publish.');
-  const options = githubOptions(secret);
-  const remote = await readRemote(options);
-  if (!needsUpdate(desired, baseline, remote.doc)) return { commitUrl: null, unchanged: true };
-
-  const bytes = new TextEncoder().encode(formatted(desired));
-  const content = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
-  const body = { message: 'Update portfolio layout', branch, content };
-  if (remote.sha) body.sha = remote.sha;
-  const response = await fetch(endpoint, {
-    ...options, headers: { ...options.headers, 'Content-Type': 'application/json' },
-    method: 'PUT', body: JSON.stringify(body)
+async function remoteEdition(archive) {
+  const response = await fetch(API_BASE + '/edition', {
+    cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(6500)
   });
-  if (!response.ok) {
-    if (response.status === 409 || response.status === 422) {
-      // The expected blob may have changed between GET and PUT, including
-      // another editor creating this file for the first time.
-      const latest = await readRemote(options);
-      if (!needsUpdate(desired, baseline, latest.doc)) return { commitUrl: null, unchanged: true };
-    }
-    throw githubFailure(response.status);
-  }
-  const result = await response.json();
-  if (!validSha(result.commit?.sha)) {
-    throw new Error('GitHub did not confirm the commit. Publish again to check the saved layout.');
-  }
-  return { commitUrl: 'https://github.com/' + repository + '/commit/' + result.commit.sha, unchanged: false };
+  if (!response.ok) throw new Error('공개 배치를 읽을 수 없습니다.');
+  const payload = await response.json();
+  return editionFrom(payload.edition, archive);
 }
 
-export function downloadEdition(doc) {
-  const text = formatted(normalized(doc));
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
+function cacheEdition(edition) {
+  try { localStorage.setItem(publishedCache, JSON.stringify(edition)); } catch { /* Browsing works without a cache. */ }
+}
+
+export async function loadPublishedEdition(archive) {
   try {
-    link.click();
-  } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const edition = await remoteEdition(archive);
+    cacheEdition(edition);
+    return edition;
   }
+  catch {
+    try { return editionFrom(JSON.parse(localStorage.getItem(publishedCache)), archive); }
+    catch { /* First visit: use the edition bundled with the archive. */ }
+    const response = await fetch('./layout-overrides.json', {cache: 'no-cache'});
+    if (!response.ok) return emptyEdition();
+    return editionFrom(await response.json(), archive);
+  }
+}
+
+export async function loadEdition(archive) {
+  const published = await loadPublishedEdition(archive);
+  let saved;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(draftKey));
+    if (parsed) saved = { base: editionFrom(parsed.base, archive), draft: editionFrom(parsed.draft, archive) };
+  } catch { /* The published edition is usable without a local draft. */ }
+  if (saved) {
+    const liveIds = new Set(published.uploads.map(item => item.id));
+    const pending = saved.draft.uploads.filter(item => !liveIds.has(item.id) && !localImages.has(item.id));
+    await Promise.all(pending.map(async item => cacheImage(await storedImage(item.id))));
+    return { published, ...saved };
+  }
+  return { published, draft: structuredClone(published), base: structuredClone(published) };
+}
+
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
+}
+
+// Reapply only locally changed entries, keeping independent edits from another tab.
+function mergeMap(base, desired, current) {
+  const result = { ...current };
+  for (const key of new Set([...Object.keys(base), ...Object.keys(desired)])) {
+    if (same(base[key], desired[key])) continue;
+    if (!Object.hasOwn(desired, key)) delete result[key];
+    else result[key] = desired[key];
+  }
+  return result;
+}
+
+function rebase(base, desired, current) {
+  const projects = { ...current.projects };
+  for (const no of new Set([...Object.keys(base.projects), ...Object.keys(desired.projects)])) {
+    const prior = base.projects[no] || {}, edit = desired.projects[no] || {}, latest = projects[no] || {};
+    if (same(prior, edit)) continue;
+    const order = same(prior.order, edit.order) ? latest.order || [] : edit.order || [];
+    const widths = mergeMap(prior.widths || {}, edit.widths || {}, latest.widths || {});
+    if (order.length || Object.keys(widths).length) projects[no] = {order, widths};
+    else delete projects[no];
+  }
+  const byId = uploads => Object.fromEntries(uploads.map(item => [item.id, item]));
+  const baseline = byId(base.uploads), local = byId(desired.uploads), latest = byId(current.uploads);
+  const merged = mergeMap(baseline, local, latest);
+  for (const id of Object.keys(merged)) {
+    if (baseline[id] && local[id] && latest[id]) merged[id] = mergeMap(baseline[id], local[id], latest[id]);
+  }
+  return {version: 2, projects, uploads: Object.values(merged)};
+}
+
+function failure(response) {
+  if (response.status === 413) return new Error('이미지가 저장 가능한 크기를 초과했습니다.');
+  return new Error('공개 저장에 실패했습니다 (HTTP ' + response.status + '). 다시 저장해 주세요.');
+}
+
+async function sendMedia(item) {
+  if (!uploadId.test(item.id)) throw new Error('도판 식별자를 확인할 수 없습니다.');
+  const record = await storedImage(item.id);
+  if (!record) {
+    // A different tab may already have published the same draft and released its local files.
+    const uploaded = await Promise.all([item.src, item.thumb].map(path => fetch(mediaUrl(path), {method:'HEAD'})));
+    if (uploaded.every(response => response.ok)) return;
+    throw new Error((item.filename || item.id) + ' 원본을 현재 기기에서 찾을 수 없습니다.');
+  }
+  for (const [path, blob] of [[item.src, record.full], [item.thumb, record.small]]) {
+    const response = await fetch(mediaUrl(path), {
+      method: 'PUT', headers: {'X-Portfolio-Editor': '1', 'Content-Type': blob.type},
+      body: blob, credentials: 'omit', redirect: 'error'
+    });
+    if (!response.ok) throw failure(response);
+  }
+}
+
+function mediaUrl(path) {
+  return API_BASE + '/media/' + encodeURIComponent(path.split('/').pop());
+}
+
+export async function publishEdition(doc, base, onProgress = () => {}) {
+  let edition = doc, baseline = base;
+  const existing = new Set(base.uploads.map(item => item.id));
+  const pending = doc.uploads.filter(item => !existing.has(item.id));
+  for (let i = 0; i < pending.length; i++) {
+    onProgress('이미지 올리는 중 ' + (i + 1) + ' / ' + pending.length);
+    await sendMedia(pending[i]);
+  }
+  onProgress('공개 배치 저장 중…');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(API_BASE + '/publish', {
+      method: 'POST', headers: {'X-Portfolio-Editor': '1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({edition, base: baseline}), credentials: 'omit', redirect: 'error'
+    });
+    if (response.ok) {
+      const {revision} = await response.json();
+      cacheEdition(edition);
+      try { localStorage.setItem(publishedKey, JSON.stringify([Date.now(), revision])); } catch { /* Other readers fetch directly. */ }
+      try { await releaseUploaded(pending); } catch { /* A failed local cleanup does not undo a published edition. */ }
+      return edition;
+    }
+    if (response.status !== 409) throw failure(response);
+    if (attempt === 0) {
+      const conflict = await response.json();
+      const current = conflict.current || conflict.edition;
+      if (current?.version !== 2) break;
+      edition = rebase(baseline, edition, current);
+      baseline = current;
+    }
+  }
+  throw new Error('다른 편집에서 배치가 변경되었습니다. 다시 저장해 주세요.');
 }
