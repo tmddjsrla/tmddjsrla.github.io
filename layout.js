@@ -1,10 +1,10 @@
 // Plate sizes describe the reading distance of the work itself.
 const scales = {
-  tiny:   { desktop: [.060, .095], mobile: [.16, .23], height: .20 },
-  small:  { desktop: [.11, .17],   mobile: [.28, .40], height: .29 },
-  medium: { desktop: [.20, .29],   mobile: [.41, .58], height: .41 },
-  large:  { desktop: [.31, .42],   mobile: [.59, .77], height: .52 },
-  wide:   { desktop: [.48, .62],   mobile: [.80, .96], height: .65 }
+  tiny:   { desktop: [.040, .075], mobile: [.14, .22], height: .15 },
+  small:  { desktop: [.095, .16],  mobile: [.25, .37], height: .29 },
+  medium: { desktop: [.18, .29],   mobile: [.40, .56], height: .42 },
+  large:  { desktop: [.31, .47],   mobile: [.57, .76], height: .62 },
+  wide:   { desktop: [.53, .76],   mobile: [.81, .98], height: .79 }
 };
 
 function randomFor(key) {
@@ -45,8 +45,10 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     const desktop = scale.desktop[0] + variation * (scale.desktop[1] - scale.desktop[0]);
     const mobile = scale.mobile[0] + variation * (scale.mobile[1] - scale.mobile[0]);
     const ratio = item.width / item.height;
-    const heightLimit = Math.max(185, base * (scale.height + .55 * smallScreen));
-    const w = Math.max(1, Math.round(Math.min(item.width, base * (desktop + (mobile - desktop) * smallScreen), heightLimit * ratio, width)));
+    const lead = !grouped && i === 0;
+    const heightLimit = lead ? clamp(width * .32, 168, 380) : Math.max(185, base * (scale.height + .55 * smallScreen));
+    const widthLimit = lead ? width * (.54 + smallScreen * .30) : width;
+    const w = Math.max(1, Math.round(Math.min(item.width, base * (desktop + (mobile - desktop) * smallScreen), heightLimit * ratio, widthLimit)));
     const h = Math.ceil(w / ratio) + labelHeight;
     const gap = Math.round(clamp(width * (.012 + rand() * .018), 12, 40));
     const previous = boxes[i - 1];
@@ -57,9 +59,9 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     } else y = Math.round(5 + rand() * Math.min(26, width * .025));
     // Leave a local patch of paper for reading before placing the next work.
     // Two notes can use the same patch because only one is visible at a time.
-    const pocketW = Math.min(width, Math.round(clamp(width * (.22 + rand() * .21), 148, 348)));
+    const pocketW = Math.min(width, Math.round(clamp(width * (.19 + rand() * .14), 108, 260)));
     const chars = [item.project, item.title, item.caption, item.detail, item.credit].filter(Boolean).join(' ').length;
-    const pocketH = Math.ceil((6 + chars * 6.5 / Math.max(60, pocketW - 24)) * 15);
+    const pocketH = Math.ceil((5 + chars * 4.2 / Math.max(60, pocketW - 12)) * 10);
     const offsets = [
       {dx:w + 11, dy:4}, {dx:-pocketW - 11, dy:4},
       {dx:0, dy:h + 10}, {dx:w-pocketW, dy:h + 10}
@@ -67,8 +69,12 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     const obstacles = [...boxes, ...pockets].filter(b => b.bottom + gap > y);
     const candidates = [y, ...new Set(obstacles.map(b => Math.ceil(b.bottom + gap)))].sort((a,b) => a-b);
     let target = rand() * (width - w);
-    if (grouped && previous && item.group === items[i - 1].group) {
-      target = clamp(previous.x + (previous.w - w) / 2 + (rand() - .5) * width * .6, 0, width - w);
+    const previousItem = items[i - 1];
+    if (previous && item.project === previousItem.project && (grouped || item.group === previousItem.group)) {
+      // A sequence follows a local centre; a change of study can move across the field.
+      const spread = item.group === previousItem.group ? .30 : .90;
+      const previousCentre = previous.x + previous.w / 2;
+      target = clamp(previousCentre - w / 2 + (rand() - .5) * width * spread, 0, width - w);
     }
     let chosen;
     for (const top of candidates) {
@@ -98,23 +104,23 @@ export function arrange(items, width, seed, labelHeight, grouped) {
 // Evaluate the two sides and the foot of the plate to keep its annotation close.
 export function placeText(width, anchor, boxes, parts, measure) {
   const gap = 7;
-  const lineMax = clamp(width * .44, 190, 485);
-  const minWidth = Math.min(85, width);
-  const sideY = anchor.y + Math.min(18, anchor.h * .08);
+  const lineMax = clamp(width * .46, 125, 262);
+  const minWidth = Math.min(46, width);
+  const sideY = clamp(anchor.readY ?? anchor.y, anchor.y + 2, anchor.bottom);
+  const estimatedHeight = parts.reduce((h, part) =>
+    h + part.space + part.leading * Math.max(1, Math.ceil(measure(part, part.text) / lineMax)), 0);
   const starts = [
     {x:anchor.right + gap + 2, y:sideY, direction:1},
     {x:anchor.x - gap - 2, y:sideY, direction:-1},
     {x:anchor.x, y:anchor.bottom + gap + 1, direction:1},
-    {x:anchor.right, y:anchor.bottom + gap + 1, direction:-1}
+    {x:anchor.right, y:anchor.bottom + gap + 1, direction:-1},
+    {x:anchor.x, y:anchor.y - gap - estimatedHeight - 2, direction:1},
+    {x:anchor.right, y:anchor.y - gap - estimatedHeight - 2, direction:-1}
   ];
-  // A note near the top of a tall plate should stay inside the visible viewport.
-  if (anchor.readY > sideY + 20) {
-    starts.unshift(...starts.slice(0,2).map(s => ({...s, y:anchor.readY})));
-  }
   if (anchor.pocket) starts.unshift({x:anchor.pocket.x, y:anchor.pocket.y, direction:1});
   let best = null;
   for (const start of starts) {
-    if (start.x < 0 || start.x > width) continue;
+    if (start.x < 0 || start.x > width || start.y < 0) continue;
     let y = Math.ceil(start.y);
     let margin = null;
     let score = Math.abs(start.y - (anchor.readY ?? anchor.y)) * .22;
@@ -124,13 +130,13 @@ export function placeText(width, anchor, boxes, parts, measure) {
       let cursor = 0;
       y += part.space;
       while (cursor < words.length) {
-        const needed = Math.max(minWidth, Math.ceil(measure(part, words[cursor])) + 2);
+        const needed = Math.min(width, Math.max(minWidth, Math.ceil(measure(part, words[cursor])) + 2));
         const spans = clearSpans(width, boxes, y, part.leading, gap)
           .filter(([l,r]) => r-l >= needed);
         if (!spans.length) {
           const ends = boxes.filter(b => b.y < y + part.leading + gap && b.bottom + gap > y)
             .map(b => b.bottom + gap);
-          if (!ends.length) return best;
+          if (!ends.length) break;
           const next = Math.min(...ends);
           score += (next - y) * 8;
           y = Math.ceil(next);
@@ -161,13 +167,16 @@ export function placeText(width, anchor, boxes, parts, measure) {
         if (first) {
           const beside = x >= anchor.right || x + widthHere <= anchor.x;
           if (beside && y >= anchor.bottom) score += 8;
-          if (anchor.readY) score += Math.max(0, anchor.readY - y) * 1.6;
         }
         lines.push({pi, x:Math.ceil(x), y, text:phrase});
         margin = x;
         cursor = end;
         y += part.leading;
       }
+    }
+    // Prefer the side the reader can see, especially when tapping near a screen edge.
+    if (lines.length && Number.isFinite(anchor.viewTop) && Number.isFinite(anchor.viewBottom)) {
+      score += 5 * (Math.max(0, anchor.viewTop - lines[0].y) + Math.max(0, y - anchor.viewBottom));
     }
     if (!best || score < best.score) best = {lines, bottom:y, score};
   }

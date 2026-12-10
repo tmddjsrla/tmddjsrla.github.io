@@ -8,9 +8,9 @@
   <meta name="robots" content="noindex">
   <title>배치 편집 · Seungeon Kim</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="editor.css?v=2">
   <link rel="stylesheet" href="publish.css">
-  <script type="module" src="editor.js"></script>
+  <script type="module" src="editor.js?v=2"></script>
 </head>
 <body>
   <header class="bar">
@@ -44,9 +44,11 @@
               <label for="pos-x">가로 위치</label><input id="pos-x" type="number" min="0" step="any" required><span>px</span>
               <label for="pos-y">세로 위치</label><input id="pos-y" type="number" min="0" step="any" required><span>px</span>
               <label for="plate-width">너비</label><input id="plate-width" type="number" min="1" step="any" required><span>px</span>
+              <label class="sr-only" for="width-slider">도판 너비 조절</label>
+              <input id="width-slider" type="range" min="1" max="1180" step="1">
             </fieldset>
           </form>
-          <p class="instructions">도판을 끌어 옮기거나 오른쪽 아래 모서리를 끌어 크기를 바꾸세요. 방향키로 1px, Shift와 함께 누르면 10px씩 이동합니다.</p>
+          <p class="instructions">도판을 선택하고 끌어 옮기세요. 슬라이더나 오른쪽 아래 모서리로 크기를 조절할 수 있어요. 도판에서 방향키를 누르면 1px, Shift와 함께 누르면 10px씩 이동합니다.</p>
         </div>
       </details>
       <div class="history">

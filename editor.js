@@ -1,4 +1,4 @@
-import { editorItems, layoutForView, snapshotView } from './edition-layout.js';
+import { editorItems, layoutForView, snapshotView } from './edition-layout.js?v=3';
 import { clearDraft, loadEdition, saveDraft } from './edition-store.js';
 
 const q = id => document.getElementById(id);
@@ -8,8 +8,9 @@ const scrollArea = q('scroll-area');
 const stage = q('stage');
 const wrap = q('stage-wrap');
 const posX = q('pos-x'), posY = q('pos-y'), plateWidth = q('plate-width');
+const widthSlider = q('width-slider');
 const narrow = matchMedia('(max-width: 740px)');
-const labelHeight = 12;
+const labelHeight = 9;
 const widths = { desktop: 1180, mobile: 360 };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
 const referenceWidth = () => widths[device];
@@ -17,6 +18,7 @@ const copies = new Map();
 let archive, draft, base, scope = 'images', device = narrow.matches ? 'mobile' : 'desktop';
 let items = [], boxes = [], nodes = [], selected = -1;
 let zoom = 1, drag = null, autoFrame = 0, unsaved = false;
+let widthEdit = null;
 
 function message(text, error = false) {
   q('save-state').textContent = text;
@@ -101,17 +103,22 @@ function updateFields() {
   posX.value = box ? Math.round(box.x * 100) / 100 : '';
   posY.value = box ? Math.round(box.y * 100) / 100 : '';
   plateWidth.value = box ? Math.round(box.w * 100) / 100 : '';
+  widthSlider.max = referenceWidth();
+  widthSlider.value = box ? Math.round(box.w) : 1;
+  widthSlider.setAttribute('aria-valuetext', widthSlider.value + ' px');
 }
 
 function select(i, reveal = false) {
-  if (selected >= 0) {
+  finishWidthEdit(true);
+  if (selected >= 0 && selected !== i) {
     nodes[selected].classList.remove('is-selected');
     nodes[selected].querySelector('.move').setAttribute('aria-pressed', 'false');
     nodes[selected].querySelector('.handle').hidden = true;
   }
   selected = i;
   plateControl.value = i < 0 ? '' : items[i].id;
-  q('selection-name').textContent = i < 0 ? '' : items[i].project;
+  q('selection-name').textContent = i < 0 ? '' :
+    [items[i].title, scope === 'images' && items[i].project].filter(Boolean).join(' · ');
   if (i >= 0) {
     const node = nodes[i];
     node.classList.add('is-selected');
@@ -208,6 +215,8 @@ function pointerOnStage(x, y) {
 
 function startGesture(event, i, resizing) {
   if (event.button !== 0 || !event.isPrimary || drag) return;
+  // An unselected plate can be swiped to scroll. Tap it once to enable moving it.
+  if (event.pointerType === 'touch' && !resizing && selected !== i) return;
   select(i);
   const control = event.currentTarget;
   const at = pointerOnStage(event.clientX, event.clientY);
@@ -250,7 +259,7 @@ function scrollWhileDragging() {
   }
 }
 
-stage.addEventListener('pointermove', event => {
+function updateGesture(event) {
   if (!drag || event.pointerId !== drag.id) return;
   drag.clientX = event.clientX; drag.clientY = event.clientY;
   if (!drag.moved && Math.hypot(drag.clientX - drag.startX, drag.clientY - drag.startY) < 3) return;
@@ -258,7 +267,8 @@ stage.addEventListener('pointermove', event => {
   nodes[drag.i].classList.add('dragging');
   moveGesture();
   if (!autoFrame) autoFrame = requestAnimationFrame(scrollWhileDragging);
-});
+}
+stage.addEventListener('pointermove', updateGesture);
 
 function finishGesture(commit) {
   if (!drag) return;
@@ -271,7 +281,11 @@ function finishGesture(commit) {
   if (moved && commit) commitBox(i, before, boxes[i]);
   if (moved && !commit) { boxes[i] = before; paintBox(i); updateFields(); fitStage(); }
 }
-stage.addEventListener('pointerup', event => { if (event.pointerId === drag?.id) finishGesture(true); });
+stage.addEventListener('pointerup', event => {
+  if (event.pointerId !== drag?.id) return;
+  updateGesture(event);
+  finishGesture(true);
+});
 stage.addEventListener('pointercancel', event => { if (event.pointerId === drag?.id) finishGesture(false); });
 stage.addEventListener('lostpointercapture', event => { if (event.pointerId === drag?.id) finishGesture(false); });
 stage.addEventListener('pointerdown', event => { if (event.target === stage) select(-1); });
@@ -285,18 +299,49 @@ function editGeometry() {
   }
   const [x, y, w] = controls.map(input => input.valueAsNumber);
   const old = boxes[selected];
-  const width = clamp(w, 1, referenceWidth() - Math.min(x, referenceWidth() - 1));
-  const next = constrained(items[selected], x, y, Math.abs(old.w - w) < .01 ? old.w : width);
+  const next = constrained(items[selected], x, y, Math.abs(old.w - w) < .01 ? old.w : w);
   commitBox(selected, old, next);
   updateFields();
 }
-q('geometry').addEventListener('change', editGeometry);
+function finishWidthEdit(commit) {
+  if (!widthEdit) return;
+  const { i, before } = widthEdit;
+  widthEdit = null;
+  if (commit) {
+    commitBox(i, before, boxes[i]);
+  } else {
+    boxes[i] = before;
+    paintBox(i);
+    updateFields();
+    fitStage();
+  }
+}
+
+widthSlider.addEventListener('input', () => {
+  if (selected < 0 || drag) return;
+  if (!widthEdit) widthEdit = { i: selected, before: boxes[selected] };
+  const { x, y } = widthEdit.before;
+  boxes[selected] = constrained(items[selected], x, y, widthSlider.valueAsNumber);
+  paintBox(selected);
+  updateFields();
+  fitStage();
+});
+widthSlider.addEventListener('change', () => finishWidthEdit(true));
+widthSlider.addEventListener('blur', () => finishWidthEdit(true));
+widthSlider.addEventListener('pointercancel', () => finishWidthEdit(false));
+q('geometry').addEventListener('change', event => {
+  if (event.target !== widthSlider) editGeometry();
+});
 q('geometry').addEventListener('submit', event => { event.preventDefault(); editGeometry(); });
+q('geometry').addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); editGeometry(); }
+});
 plateControl.addEventListener('change', () => select(items.findIndex(item => item.id === plateControl.value), true));
-scopeControl.addEventListener('change', () => { finishGesture(false); scope = scopeControl.value; renderView(); });
-q('device-choice').addEventListener('change', event => { finishGesture(false); device = event.target.value; renderView(); });
+scopeControl.addEventListener('change', () => { finishWidthEdit(true); finishGesture(false); scope = scopeControl.value; renderView(); });
+q('device-choice').addEventListener('change', event => { finishWidthEdit(true); finishGesture(false); device = event.target.value; renderView(); });
 
 function undo() {
+  finishWidthEdit(true);
   if (!getHistory().length || drag) return;
   setViewData(getHistory().pop());
   refreshLayout();
@@ -309,8 +354,9 @@ q('reset-view').addEventListener('click', () => {
 
 document.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]') || event.defaultPrevented) return;
+  if (event.key === 'Escape' && widthEdit) { finishWidthEdit(false); return; }
   if (event.key === 'Escape' && drag) { finishGesture(false); return; }
-  if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
+  if (event.target !== widthSlider && event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && draft) {
     event.preventDefault(); undo(); return;
   }

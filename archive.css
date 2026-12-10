@@ -18,40 +18,40 @@ h1 { font-size: inherit; font-weight: 400; }
 #signature { letter-spacing: -.025em; }
 .project-intro { max-width: min(42ch, 76%); }
 .project-intro:has(#project-description:not([hidden])) { padding: 2px 0 8px; }
-#project-description { font-size: .5rem; line-height: 1.2; margin-top: 2px; }
+#project-description { max-width: 39ch; font-size: .46875rem; line-height: 1.2; margin-top: 2px; }
 #index { position: absolute; top: 9px; right: 0; text-align: right; }
 #index-toggle { background: white; }
-#index-menu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .30s cubic-bezier(.22,.72,.22,1); }
-.menu-inner { min-height: 0; overflow: hidden; background: white; }
-#index-menu nav, .edit-link { opacity: 0; transform: translateY(-7px); transition: opacity .18s ease, transform .28s ease; }
+#index-menu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s cubic-bezier(.22,.72,.22,1); }
+.menu-inner { min-height: 0; overflow: hidden; }
+#index-menu a { opacity: 0; transform: translateY(-5px); transition: opacity .13s ease, transform .20s ease; background: white; }
 #index.is-open #index-menu { grid-template-rows: 1fr; }
-#index.is-open nav, #index.is-open .edit-link { opacity: 1; transform: translateY(0); }
+#index.is-open #index-menu a { opacity: 1; transform: translateY(0); transition-duration: .23s, .32s; transition-delay: calc(var(--row, 11) * 12ms); }
 nav { padding: 3px 0 2px 12px; }
 nav a { display: block; width: fit-content; margin-left: auto; padding: 4px 0; }
 nav a span:first-child { display: inline-block; margin-right: .55em; font-variant-numeric: tabular-nums; }
 .edit-link { display: inline-block; padding: 5px 0 5px 12px; color: #555; font-size: .625rem; }
 nav a[aria-current="page"], #index-toggle:hover, nav a:hover, .edit-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  #index-menu, #index-menu nav, .edit-link { transition: none; }
+  #index-menu, #index #index-menu a { transition: none; }
 }
 main { margin: 0 var(--edge); }
 #field { position: relative; isolation: isolate; overflow-anchor: none; }
 #status { font-size: .75rem; margin-top: 20px; }
 .plate { position: absolute; display: block; line-height: 0; }
 .plate img { display: block; width: 100%; height: auto; }
-.plate .number { display: block; width: fit-content; margin-top: 2px; font-size: .625rem; line-height: 1; letter-spacing: -.025em; font-variant-numeric: tabular-nums; color: #575757; }
+.plate .number { display: block; width: fit-content; margin-top: 1px; font-size: .5rem; line-height: 1; letter-spacing: -.025em; font-variant-numeric: tabular-nums; color: #575757; }
 .plate:hover .number, .plate[aria-expanded="true"] .number { color: #171717; text-decoration: underline; text-underline-offset: 1px; }
-.note { position: absolute; inset: 0; pointer-events: none; z-index: 1; font-size: .5rem; line-height: 1.15; }
+.note { position: absolute; inset: 0; pointer-events: none; z-index: 1; font-size: .46875rem; line-height: 1.15; }
 .note p, .note h2 { margin: 0; font: inherit; }
 .note .line { position: absolute; display: block; white-space: pre; pointer-events: auto; }
 .note .note-title { font-weight: 600; }
-.note .note-meta, .note .note-credit, .note .note-action { color: #575757; font-size: .46875rem; }
+.note .note-meta, .note .note-credit, .note .note-action { color: #575757; font-size: inherit; }
 .note-meta .line { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: #aaa; }
 .note a:hover .line, .note button:hover .line { text-decoration: underline; }
 .note a:focus-visible, .note button:focus-visible { outline: 0; }
 .note a:focus-visible .line, .note button:focus-visible .line { outline: 1px dotted; outline-offset: 2px; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media (prefers-reduced-motion: no-preference) {
-  .note .line { animation: appear .16s ease-out both; animation-delay: var(--wait, 0s); }
-  @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+  .note .line { animation: appear .23s ease-out both; animation-delay: var(--wait, 0s); }
+  @keyframes appear { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
 }

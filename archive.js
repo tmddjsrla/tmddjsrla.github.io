@@ -1,5 +1,5 @@
-import { placeText } from './layout.js?v=2';
-import { deviceForWidth, editorItems, hasAuthoredView, layoutForView } from './edition-layout.js';
+import { placeText } from './layout.js?v=3';
+import { deviceForWidth, editorItems, hasAuthoredView, layoutForView } from './edition-layout.js?v=3';
 
 const field = document.querySelector('#field');
 const index = document.querySelector('#index');
@@ -29,6 +29,7 @@ const preview = new URLSearchParams(location.search).get('preview') === '1';
 const visit = preview ? 'images' : String(Math.random());
 let archive, itemByKey, byProject, mixed, editorMix, edition, readingOrder;
 let page, visible = [], cards = [], boxes = [], selected = -1, fieldHeight = 0;
+let selectionHeight = .25;
 const positions = new Map();
 
 function el(tag, className, text) {
@@ -81,7 +82,9 @@ function makeCard(item, i) {
     }
     if (selected < 0) history.pushState({parent:page, fromField:true},'',link.href);
     else history.replaceState({parent:page, fromField:history.state?.fromField},'',link.href);
-    select(i);
+    const bounds = link.getBoundingClientRect();
+    const fraction = e.detail && bounds.height ? (e.clientY - bounds.top) / bounds.height : .25;
+    select(i, false, fraction);
   });
   return link;
 }
@@ -89,7 +92,8 @@ function makeCard(item, i) {
 function layout() {
   const width = field.clientWidth;
   if (!width || !cards.length) return;
-  const labelHeight = cards[0].lastElementChild.offsetHeight + 2;
+  const label = cards[0].lastElementChild;
+  const labelHeight = Math.ceil(label.offsetHeight + parseFloat(getComputedStyle(label).marginTop));
   const device = deviceForWidth(width);
   const authoredHome = page === 'images' && hasAuthoredView(visible, page, device, edition);
   if (authoredHome) {
@@ -154,8 +158,10 @@ function annotate() {
   add('a','note-action','full size',4,item.src);
   const anchor = boxes[selected];
   const fieldTop = field.getBoundingClientRect().top;
-  const readY = Math.max(anchor.y, Math.min(anchor.bottom, -fieldTop + 12));
-  const plan = placeText(field.clientWidth, {...anchor,readY}, boxes, content, (part, text) => {
+  const viewTop = -fieldTop + 6;
+  const viewBottom = window.innerHeight - fieldTop - 6;
+  const readY = Math.max(viewTop, Math.min(viewBottom, anchor.y + anchor.h * selectionHeight));
+  const plan = placeText(field.clientWidth, {...anchor, readY, viewTop, viewBottom}, boxes, content, (part, text) => {
     pen.font = part.font;
     return pen.measureText(text).width;
   });
@@ -180,9 +186,10 @@ function clearSelection() {
   note.remove();
   field.style.height = fieldHeight + 'px';
 }
-function select(i, reveal = false) {
+function select(i, reveal = false, fraction = .25) {
   clearSelection();
   selected = i;
+  selectionHeight = Math.max(0, Math.min(1, fraction));
   const item = visible[i];
   cards[i].setAttribute('aria-expanded','true');
   cards[i].setAttribute('aria-details',note.id);
@@ -260,7 +267,7 @@ new ResizeObserver(() => {
 }).observe(field);
 
 try {
-  const [response, settings] = await Promise.all([fetch('archive.json?v=3'), readEdition()]);
+  const [response, settings] = await Promise.all([fetch('archive.json', { cache: 'no-cache' }), readEdition()]);
   edition = settings;
   if (!response.ok) throw Error();
   archive = await response.json();
@@ -273,6 +280,7 @@ try {
   mixed = preview ? editorMix : editorItems(archive, 'images', visit);
   for (const p of [{no:'',name:'all'}, ...archive.projects]) {
     const link = el('a');
+    link.style.setProperty('--row', navigation.childElementCount);
     link.href = p.no ? '#project/' + p.no : '#images';
     link.append(el('span','',p.no), el('span','',p.name));
     navigation.append(link);

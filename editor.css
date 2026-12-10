@@ -49,6 +49,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 #fields { margin-top: 14px; display: grid; grid-template-columns: minmax(4.3em,1fr) minmax(44px,66px) 14px; align-items: center; gap: 5px; font-size: 12px; }
 #fields span, .instructions { color: var(--secondary); }
 #fields input { width: 100%; padding: 4px 5px; font-variant-numeric: tabular-nums; border: 1px solid var(--edge); background: white; }
+#fields #width-slider { grid-column: 1 / -1; height: 28px; margin: 0; padding: 0; border: 0; background: transparent; accent-color: var(--active); cursor: ew-resize; }
 #fields:disabled { opacity: .5; }
 .instructions { margin: 14px 0 0; font-size: 11px; line-height: 1.65; word-break: keep-all; }
 .history { margin-top: 23px; gap: 5px; }
@@ -61,10 +62,11 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 #stage { position: absolute; top: 0; left: 0; transform-origin: top left; isolation: isolate; }
 .plate-item { position: absolute; color: #575757; user-select: none; -webkit-user-select: none; }
 .plate-item button { font-size: 10px; text-align: left; background: transparent; border: 0; padding: 0; display: block; }
-.plate-item .move { width: 100%; cursor: grab; touch-action: none; }
+.plate-item .move { width: 100%; cursor: grab; touch-action: pan-y pinch-zoom; }
+.plate-item.is-selected .move { touch-action: pinch-zoom; }
 .plate-item .move:active, .plate-item.dragging .move { cursor: grabbing; }
 .plate-item img { pointer-events: none; display: block; width: 100%; height: auto; }
-.plate-code { display: block; margin-top: 2px; height: 10px; line-height: 10px; font-size: 10px; letter-spacing: -.025em; }
+.plate-code { display: block; margin-top: 1px; height: 8px; line-height: 8px; font-size: 8px; letter-spacing: -.025em; }
 .plate-item.is-selected { z-index: 1; }
 .plate-item.is-selected .move { outline: var(--stroke, 1px) solid var(--active); outline-offset: 0; }
 .plate-item.is-selected .plate-code { color: var(--active); }
