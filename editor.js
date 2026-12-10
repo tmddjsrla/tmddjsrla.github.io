@@ -1,6 +1,6 @@
-import { editorItems, layoutForView, fractionFromWidth, widthFromFraction } from './edition-layout.js?v=6';
-import { applyEdition, clearDraft, loadEdition, saveDraft, stageImage } from './edition-store.js?v=4';
-import { initPublisher } from './editor-publish.js?v=4';
+import { editorItems, layoutForView, fractionFromWidth, widthFromFraction } from './edition-layout.js?v=7';
+import { applyEdition, clearDraft, loadEdition, saveDraft, stageImage } from './edition-store.js?v=7';
+import { initPublisher } from './editor-publish.js?v=7';
 
 const byId = id => document.getElementById(id);
 const scopeControl = byId('scope');
@@ -17,7 +17,7 @@ const histories = new Map();
 let archive, draft, base, projectNo;
 let device = narrow.matches ? 'mobile' : 'desktop';
 let items = [], nodes = [], boxes = [], selected = '';
-let zoom = 1, gesture = null, sliderEdit = null, scrollFrame = 0;
+let zoom = 1, gesture = null, sliderEdit = null, dragFrame = 0, stageHeight = 0;
 let busy = false, atRisk = false;
 const scope = () => 'project/' + projectNo;
 const stageWidth = () => device === 'mobile' ? 360 : 1180;
@@ -82,11 +82,15 @@ function fitStage() {
   const bottom = boxes.reduce((highest, box) => Math.max(highest, box.bottom), 0);
   const height = Math.max(400, bottom + 100, (scrollArea.clientHeight - 48) / zoom);
   stage.style.width = stageWidth() + 'px';
-  stage.style.height = height + 'px';
   stage.style.transform = `scale(${zoom})`;
   stage.style.setProperty('--hit', 30 / zoom + 'px');
   stage.style.setProperty('--stroke', 1.5 / zoom + 'px');
   wrap.style.width = stageWidth() * zoom + 'px';
+  setStageHeight(height);
+}
+function setStageHeight(height) {
+  stageHeight = height;
+  stage.style.height = height + 'px';
   wrap.style.height = height * zoom + 'px';
 }
 function paint(index) {
@@ -131,7 +135,7 @@ function makePlate(item) {
   image.draggable = false;
   image.decoding = 'async';
   image.loading = 'lazy';
-  image.src = item.thumb || item.src;
+  image.src = item.mediaType === 'image/gif' ? item.src : (item.thumb || item.src);
   const code = document.createElement('span');
   code.className = 'plate-code';
   code.textContent = item.number;
@@ -153,10 +157,27 @@ function previewURL() {
 }
 function render() {
   const focusId = document.activeElement?.closest('.plate-item')?.dataset.id;
+  const previousNodes = new Map(nodes.map(node => [node.dataset.id, node]));
   items = editorItems(applyEdition(archive, draft), scope());
   boxes = layoutForView(items, stageWidth(), scope(), labelHeight);
-  nodes = items.map(makePlate);
-  stage.replaceChildren(...nodes);
+  nodes = items.map(item => {
+    const existing = previousNodes.get(item.id);
+    if (!existing) return makePlate(item);
+    previousNodes.delete(item.id);
+    const src = item.mediaType === 'image/gif' ? item.src : (item.thumb || item.src);
+    const image = existing.querySelector('img');
+    if (image.getAttribute('src') !== src) image.src = src;
+    existing.querySelector('.plate-code').textContent = item.number;
+    existing.querySelector('.move').setAttribute('aria-label', [item.number, itemName(item)].filter(Boolean).join(' '));
+    existing.querySelector('.handle').setAttribute('aria-label', item.number + ' 크기 조절');
+    return existing;
+  });
+  for (const old of previousNodes.values()) old.remove();
+  let next = stage.firstElementChild;
+  for (const node of nodes) {
+    if (node === next) next = next.nextElementSibling;
+    else stage.insertBefore(node, next);
+  }
   boxes.forEach((_, i) => paint(i));
   plateControl.replaceChildren(new Option('도판을 선택하세요', ''), ...items.map(item => new Option([item.number, itemName(item)].join(' '), item.id)));
   plateControl.disabled = !items.length;
@@ -175,35 +196,47 @@ function pointOnStage(x, y) {
   const rect = stage.getBoundingClientRect();
   return { x: (x - rect.left) / zoom, y: (y - rect.top) / zoom };
 }
-function nearestRow(y, skip = -1) {
-  let distance = 5 / zoom, result = y;
-  boxes.forEach((box, i) => {
-    const gap = Math.abs(box.y - y);
-    if (i !== skip && gap <= distance) { distance = gap; result = box.y; }
-  });
-  return result;
-}
-function bounds(i, x, y, width) {
+function bounds(item, x, y, width) {
   const w = clamp(width, 1, stageWidth());
   const left = clamp(x, 0, stageWidth() - w);
-  const h = Math.ceil(w * items[i].height / items[i].width) + labelHeight;
+  const h = Math.ceil(w * item.height / item.width) + labelHeight;
   const top = Math.max(0, y);
   return { x: left, y: top, w, h, right: left + w, bottom: top + h };
 }
-function readingOrder() {
-  return items.map((item, i) => ({ id: item.id, ...boxes[i] }))
-    .sort((a, b) => a.y - b.y || a.x - b.x).map(entry => entry.id);
+// A complete snapshot keeps neighbouring plates still even on the first free move.
+function placement(layout = boxes, keys = ids()) {
+  const width = stageWidth();
+  const positions = {}, order = [...keys];
+  layout.forEach((box, i) => {
+    positions[keys[i]] = { x: Math.round(box.x) / width, y: Math.round(box.y) / width };
+  });
+  order.sort((a, b) => positions[a].y - positions[b].y || positions[a].x - positions[b].x);
+  return { positionWidth: width, positions, order };
 }
-function numberDrag() {
-  const order = readingOrder();
-  const numbers = new Map(order.map((id, i) => [id, i]));
-  items.forEach((item, i) => { nodes[i].querySelector('.plate-code').textContent = plateNumber(numbers.get(item.id)); });
-  orderControl.value = numbers.get(selected) + 1;
+function updateDragNumbers(index) {
+  const box = boxes[index];
+  const y = Math.round(box.y), x = Math.round(box.x);
+  let rank = 0;
+  boxes.forEach((other, i) => {
+    if (i === index) return;
+    const otherY = Math.round(other.y), otherX = Math.round(other.x);
+    if (otherY < y || (otherY === y && (otherX < x || (otherX === x && i < index)))) rank++;
+  });
+  if (rank === gesture.rank) return;
+  gesture.rank = rank;
+  const order = ids();
+  order.splice(rank, 0, order.splice(index, 1)[0]);
+  order.forEach((id, i) => {
+    const code = nodes[orderOf(id)].querySelector('.plate-code');
+    const number = plateNumber(i);
+    if (code.textContent !== number) code.textContent = number;
+  });
+  orderControl.value = rank + 1;
 }
 function saveWidth(id, value) {
   const previous = draft.projects[projectNo]?.widths || {};
   const width = Math.round(clamp(value, .01, 1) * 10000) / 10000;
-  if (width !== previous[id]) changeProject({ widths: { ...previous, [id]: width } });
+  if (width !== previous[id]) changeProject({ ...placement(), widths: { ...previous, [id]: width } });
   else render();
 }
 function setOrderAt(id, index) {
@@ -213,7 +246,18 @@ function setOrderAt(id, index) {
   const order = ids();
   order.splice(before, 1);
   order.splice(target, 0, id);
-  changeProject({ order });
+  if (draft.projects[projectNo]?.positions) {
+    // The number control moves works between existing visual slots.
+    const slots = order.map((key, i) => {
+      const source = orderOf(key);
+      return bounds(items[source], boxes[i].x, boxes[i].y, boxes[source].w);
+    });
+    for (let i = 1; i < slots.length; i++) {
+      const left = slots[i - 1], right = slots[i];
+      if (right.y < left.y || (right.y === left.y && right.x < left.x)) right.y = left.y + 1;
+    }
+    changeProject(placement(slots, order));
+  } else changeProject({ order });
   select(id, true);
 }
 
@@ -221,15 +265,15 @@ stage.addEventListener('pointerdown', event => {
   if (busy || gesture || !event.isPrimary || event.button !== 0) return;
   const node = event.target.closest('.plate-item');
   if (!node) { select(''); return; }
-  const i = orderOf(node.dataset.id);
-  if (i < 0) return;
   event.preventDefault();
   finishSlider(true);
+  const i = orderOf(node.dataset.id);
+  if (i < 0) return;
   select(items[i].id);
   node.querySelector('.move').focus({ preventScroll: true });
   const point = pointOnStage(event.clientX, event.clientY);
   gesture = { id: event.pointerId, i, resize: !!event.target.closest('.handle'), before: boxes[i],
-    point, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
+    rank: i, point, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
   // A stable capture target keeps the gesture alive when the cursor leaves a small drawing or its handle.
   stage.setPointerCapture(event.pointerId);
 });
@@ -241,52 +285,58 @@ function dragToPointer() {
     const ratio = items[i].height / items[i].width;
     const amount = (dx + dy * ratio) / (1 + ratio * ratio);
     const width = clamp(before.w + amount, widthFromFraction(.01, stageWidth()), stageWidth());
-    boxes[i] = bounds(i, before.x, before.y, width);
+    boxes[i] = bounds(items[i], before.x, before.y, width);
     showWidth(fractionFromWidth(width, stageWidth()));
+    paint(i);
   } else {
-    boxes[i] = bounds(i, before.x + dx, nearestRow(before.y + dy, i), before.w);
-    numberDrag();
+    const box = bounds(items[i], before.x + dx, before.y + dy, before.w);
+    boxes[i] = box;
+    nodes[i].style.transform = `translate3d(${box.x - before.x}px,${box.y - before.y}px,0)`;
+    updateDragNumbers(i);
   }
-  paint(i);
-  fitStage();
+  if (boxes[i].bottom + 100 > stageHeight) setStageHeight(boxes[i].bottom + 100);
 }
-function autoScroll() {
-  scrollFrame = 0;
+function dragTick(time) {
+  dragFrame = 0;
   if (!gesture?.moved) return;
   const rect = scrollArea.getBoundingClientRect();
   const edge = Math.min(52, rect.height / 6);
   const speed = Math.max(0, gesture.y - rect.bottom + edge) - Math.max(0, rect.top + edge - gesture.y);
-  if (!speed) return;
+  const elapsed = Math.min(40, time - (gesture.lastFrame ?? time - 16.7));
+  gesture.lastFrame = time;
   const old = scrollArea.scrollTop;
-  scrollArea.scrollTop += clamp(speed * .31, -26, 26);
-  if (old !== scrollArea.scrollTop) { dragToPointer(); scrollFrame = requestAnimationFrame(autoScroll); }
+  if (speed) scrollArea.scrollTop += clamp(speed * .31, -26, 26) * elapsed / 16.7;
+  dragToPointer();
+  if (speed && (scrollArea.scrollTop !== old || (speed > 0 && scrollArea.scrollTop + scrollArea.clientHeight < scrollArea.scrollHeight))) requestDragFrame();
+}
+function requestDragFrame() {
+  if (!dragFrame && gesture?.moved) dragFrame = requestAnimationFrame(dragTick);
 }
 function move(event) {
   if (gesture?.id !== event.pointerId) return;
   gesture.x = event.clientX;
   gesture.y = event.clientY;
   if (!gesture.moved && Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) < 3) return;
+  if (!gesture.moved) nodes[gesture.i].classList.add('dragging');
   gesture.moved = true;
-  nodes[gesture.i].classList.add('dragging');
-  dragToPointer();
-  if (!scrollFrame) scrollFrame = requestAnimationFrame(autoScroll);
+  requestDragFrame();
 }
 function finish(commit) {
   if (!gesture) return;
   const { id, i, resize, moved } = gesture;
+  cancelAnimationFrame(dragFrame);
+  dragFrame = 0;
+  if (moved && commit) dragToPointer();
   gesture = null;
   if (stage.hasPointerCapture(id)) stage.releasePointerCapture(id);
-  cancelAnimationFrame(scrollFrame);
-  scrollFrame = 0;
   nodes[i].classList.remove('dragging');
+  nodes[i].style.transform = '';
   if (!moved) return;
-  if (commit && resize) { saveWidth(items[i].id, fractionFromWidth(boxes[i].w, stageWidth())); return; }
-  if (commit) {
-    const order = readingOrder();
-    if (order.some((id, index) => id !== items[index].id)) { changeProject({ order }); return; }
-  }
-  render();
+  if (!commit) { render(); return; }
+  if (resize) saveWidth(items[i].id, fractionFromWidth(boxes[i].w, stageWidth()));
+  else changeProject(placement());
 }
+scrollArea.addEventListener('scroll', requestDragFrame, {passive: true});
 stage.addEventListener('pointermove', move);
 stage.addEventListener('pointerup', event => { if (event.pointerId === gesture?.id) { move(event); finish(true); } });
 for (const name of ['lostpointercapture', 'pointercancel']) {
@@ -298,7 +348,7 @@ slider.addEventListener('input', () => {
   if (!selected || busy || gesture) return;
   const i = orderOf(selected);
   sliderEdit = { id: selected, fraction: slider.valueAsNumber / 100 };
-  boxes[i] = bounds(i, boxes[i].x, boxes[i].y, widthFromFraction(sliderEdit.fraction, stageWidth()));
+  boxes[i] = bounds(items[i], boxes[i].x, boxes[i].y, widthFromFraction(sliderEdit.fraction, stageWidth()));
   paint(i);
   showWidth(sliderEdit.fraction);
   fitStage();
@@ -361,31 +411,31 @@ byId('device-choice').addEventListener('change', event => {
 async function addImages(files, dropPoint) {
   if (busy || !files.length || !projectNo) return;
   finish(false); finishSlider(true);
-  const order = ids();
-  // Compare against the same top edges used by a plate drag. Keep a multi-file drop together.
-  let insertion = order.length;
-  if (dropPoint) {
-    const y = nearestRow(dropPoint.y);
-    const next = boxes.findIndex(box => box.y > y || (box.y === y && box.x >= dropPoint.x));
-    if (next >= 0) insertion = next;
-  }
-  const failed = [];
-  let added = 0;
+  const failed = [], uploads = [];
   setBusy(true);
   try {
     for (const [i, file] of files.entries()) {
-      message(`이미지 읽는 중 ${i + 1} / ${files.length}`);
-      let item;
-      try { item = await stageImage(file, currentProject().name); }
-      catch { failed.push(file.name); continue; }
-      const first = added === 0;
-      order.splice(insertion + added, 0, item.id);
-      if (first) selected = item.id;
-      changeProject({ order: [...order] }, [item], first);
-      if (first) select(selected, true);
-      added++;
+      message(`파일 읽는 중 ${i + 1} / ${files.length}`);
+      try { uploads.push(await stageImage(file, currentProject().name)); }
+      catch (error) { failed.push(file.name + ' (' + (error.message || '읽기 실패') + ')'); }
     }
-    if (failed.length) message(`추가 실패 · ${failed.join(', ')}. 파일 형식과 기기 저장 공간을 확인하세요.`, true);
+    if (uploads.length) {
+      const width = stageWidth();
+      const keys = ids(), layout = [...boxes];
+      const start = dropPoint || { x: width * .05, y: boxes.length ? Math.max(...boxes.map(b => b.bottom)) + 18 : 12 };
+      let y = start.y;
+      for (const item of uploads) {
+        const [size] = layoutForView([item], width, scope(), labelHeight);
+        const box = bounds(item, start.x, y, size.w);
+        keys.push(item.id);
+        layout.push(box);
+        y = box.bottom + 12;
+      }
+      selected = uploads[0].id;
+      changeProject(placement(layout, keys), uploads);
+      if (!dropPoint) select(selected, true);
+    }
+    if (failed.length) message('추가 실패 · ' + failed.join(', '), true);
   } finally { setBusy(false); }
 }
 const filesInput = byId('file-choice');

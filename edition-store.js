@@ -1,3 +1,5 @@
+import { editorItems, layoutForView } from './edition-layout.js?v=7';
+
 export const API_BASE = 'https://kse-architecture-archive.hsagpt.chatgpt.site/api/portfolio';
 const draftKey = 'tmddjsrla/tmddjsrla.github.io:main:layout-draft-v1';
 const publishedKey = 'portfolio:published-v2';
@@ -7,6 +9,7 @@ const localImages = new Map();
 const uploadId = /^upload-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let database;
 let preferredType;
+let editingArchive;
 
 export function emptyEdition() {
   return { version: 2, projects: {}, uploads: [] };
@@ -114,10 +117,12 @@ function rasterType() {
 }
 
 async function encodeImage(image, edge, quality, type) {
-  const ratio = Math.min(1, edge / Math.max(image.naturalWidth, image.naturalHeight));
+  const width = image.videoWidth || image.naturalWidth;
+  const height = image.videoHeight || image.naturalHeight;
+  const ratio = Math.min(1, edge / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
   if (type === 'image/jpeg') {
@@ -130,15 +135,61 @@ async function encodeImage(image, edge, quality, type) {
   return { blob, width: canvas.width, height: canvas.height };
 }
 
-// Both renditions reach IndexedDB before the item can be included in a saved draft.
+const motionTypes = { gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' };
+
+function loadVideoFrame(video, url) {
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      clearTimeout(timeout);
+      video.onloadeddata = null;
+      video.onerror = null;
+    };
+    const fail = () => {
+      finish();
+      reject(new Error('브라우저에서 이 영상을 읽을 수 없습니다. MP4(H.264) 또는 WebM으로 내보내 주세요.'));
+    };
+    const timeout = setTimeout(fail, 20000);
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    video.onloadeddata = () => {
+      if (!video.videoWidth || !video.videoHeight) return fail();
+      finish();
+      resolve();
+    };
+    video.onerror = fail;
+    video.src = url;
+  });
+}
+
+// Keep the original bytes for time-based media. Canvas is used only for its poster.
 export async function stageImage(file, project) {
-  const image = new Image();
+  const extension = file.name.toLowerCase().split('.').pop();
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const tag = String.fromCharCode(...header);
+  let motion = '';
+  if (tag.startsWith('GIF87a') || tag.startsWith('GIF89a')) motion = 'gif';
+  else if (tag.slice(4, 8) === 'ftyp' && (file.type === 'video/mp4' || extension === 'mp4')) motion = 'mp4';
+  else if (header[0] === 26 && header[1] === 69 && header[2] === 223 && header[3] === 163 &&
+           (file.type === 'video/webm' || extension === 'webm')) motion = 'webm';
+  else if (file.type.startsWith('video/') || ['mp4','webm','gif'].includes(extension)) {
+    throw new Error('GIF, MP4 또는 WebM 파일을 선택해 주세요.');
+  }
+  if (motion && file.size > 24 * 1024 * 1024) throw new Error('GIF와 영상은 파일당 24 MiB까지 추가할 수 있습니다.');
+  const video = motion === 'mp4' || motion === 'webm';
+  const image = video ? document.createElement('video') : new Image();
   const url = URL.createObjectURL(file);
   try {
-    image.src = url;
-    await image.decode();
+    if (video) await loadVideoFrame(image, url);
+    else {
+      image.src = url;
+      await image.decode();
+    }
     const type = rasterType(), suffix = type === 'image/webp' ? '.webp' : '.jpg';
-    const full = await encodeImage(image, 3200, .92, type);
+    const full = motion
+      ? { blob: file.slice(0, file.size, motionTypes[motion]), width: image.videoWidth || image.naturalWidth,
+          height: image.videoHeight || image.naturalHeight }
+      : await encodeImage(image, 3200, .92, type);
     const small = await encodeImage(image, 720, .86, type);
     const id = 'upload-' + crypto.randomUUID();
     const record = {id, full: full.blob, small: small.blob};
@@ -146,19 +197,30 @@ export async function stageImage(file, project) {
     cacheImage(record);
     return {
       id, project, filename: file.name,
-      src: uploadDirectory + id + suffix, thumb: uploadDirectory + id + '.thumb' + suffix,
+      src: uploadDirectory + id + (motion ? '.' + motion : suffix), thumb: uploadDirectory + id + '.thumb' + suffix,
       width: full.width, height: full.height, thumbWidth: small.width,
       title: '', caption: '', detail: ''
     };
   } finally {
+    if (video) { image.removeAttribute('src'); image.load(); }
     URL.revokeObjectURL(url);
   }
+}
+
+function positionOrder(ids, positions) {
+  if (!positions) return ids;
+  return [...ids].sort((a, b) => {
+    const first = positions[a], second = positions[b];
+    if (!first || !second) return Number(Boolean(second)) - Number(Boolean(first));
+    return first.y - second.y || first.x - second.x;
+  });
 }
 
 export function applyEdition(archive, edition) {
   const uploads = edition.uploads.map(item => {
     const local = localImages.get(item.id);
     return { scale: 'medium', type: '', group: item.project + '/' + item.id, ...item,
+      mediaType: motionTypes[item.src.split('.').pop()] || '',
       src: local?.src || mediaUrl(item.src), thumb: local?.thumb || mediaUrl(item.thumb) };
   });
   const all = archive.items.concat(uploads);
@@ -168,11 +230,12 @@ export function applyEdition(archive, edition) {
     const group = new Map(all.filter(item => item.project === project.name).map(item => [item.id, item]));
     const ids = new Set([...(settings?.order || []), ...group.keys()]);
     let index = 0;
-    for (const id of ids) {
+    for (const id of positionOrder(ids, settings?.positions)) {
       const item = group.get(id);
       if (!item) continue;
       items.push({ ...item, number: project.no + '.' + String(++index).padStart(2, '0'),
-        displayWidth: settings?.widths?.[id] });
+        displayWidth: settings?.widths?.[id], position: settings?.positions?.[id],
+        positionWidth: settings?.positionWidth });
     }
   }
   return { ...archive, items };
@@ -219,6 +282,7 @@ export async function loadPublishedEdition(archive) {
 }
 
 export async function loadEdition(archive) {
+  editingArchive = archive;
   const published = await loadPublishedEdition(archive);
   let saved;
   try {
@@ -252,14 +316,39 @@ function mergeMap(base, desired, current) {
   return result;
 }
 
+function positionsAt(edition, no, width) {
+  const saved = edition.projects[no];
+  if (saved?.positionWidth === width) return saved.positions;
+  const scope = 'project/' + no;
+  const items = editorItems(applyEdition(editingArchive, edition), scope);
+  const boxes = layoutForView(items, width, scope, 13);
+  return Object.fromEntries(items.map((item, i) => [item.id, {
+    x: Math.round(boxes[i].x) / width, y: Math.round(boxes[i].y) / width
+  }]));
+}
+
 function rebase(base, desired, current) {
   const projects = { ...current.projects };
   for (const no of new Set([...Object.keys(base.projects), ...Object.keys(desired.projects)])) {
     const prior = base.projects[no] || {}, edit = desired.projects[no] || {}, latest = projects[no] || {};
     if (same(prior, edit)) continue;
-    const order = same(prior.order, edit.order) ? latest.order || [] : edit.order || [];
+    let order = same(prior.order, edit.order) ? latest.order || [] : edit.order || [];
     const widths = mergeMap(prior.widths || {}, edit.widths || {}, latest.widths || {});
-    if (order.length || Object.keys(widths).length) projects[no] = {order, widths};
+    let positions = mergeMap(prior.positions || {}, edit.positions || {}, latest.positions || {});
+    let positionWidth = prior.positionWidth === edit.positionWidth ? latest.positionWidth : edit.positionWidth;
+    if (editingArchive && edit.positions && latest.positions &&
+        !same(prior.positions, edit.positions) && !same(prior.positions, latest.positions) &&
+        (prior.positionWidth !== edit.positionWidth || edit.positionWidth !== latest.positionWidth)) {
+      // Two tabs can start from an automatic layout, or edit at different widths.
+      // Compare both renderings on the author's canvas to identify what actually moved.
+      positionWidth = edit.positionWidth;
+      positions = mergeMap(positionsAt(base, no, positionWidth), edit.positions,
+        positionsAt(current, no, positionWidth));
+    }
+    if (Object.keys(positions).length) {
+      order = positionOrder(new Set([...order, ...Object.keys(positions)]), positions);
+      projects[no] = {order, widths, positions, positionWidth: positionWidth || latest.positionWidth || edit.positionWidth};
+    } else if (order.length || Object.keys(widths).length) projects[no] = {order, widths};
     else delete projects[no];
   }
   const byId = uploads => Object.fromEntries(uploads.map(item => [item.id, item]));

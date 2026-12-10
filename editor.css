@@ -45,9 +45,9 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .instructions { margin: 12px 0 0; word-break: keep-all; }
 .work-area { display: flex; flex-direction: column; min-width: 0; overflow: hidden; position: relative; }
 .stage-info { align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px 20px; font-variant-numeric: tabular-nums; }
-#scroll-area { flex: 1; overflow: auto; padding: 6px clamp(8px, 2vw, 30px) 36px; scrollbar-gutter: stable; overscroll-behavior: contain; }
+#scroll-area { flex: 1; overflow: auto; padding: 6px clamp(8px, 2vw, 30px) 36px; scrollbar-gutter: stable; overscroll-behavior: contain; overflow-anchor: none; }
 #scroll-area:focus-visible { outline-offset: -2px; }
-#stage-wrap { position: relative; margin: 0 auto; background: white; outline: 1px solid var(--edge); }
+#stage-wrap { position: relative; overflow: clip; overflow-clip-margin: 4px; margin: 0 auto; background: white; outline: 1px solid var(--edge); }
 #stage { position: absolute; top: 0; left: 0; transform-origin: top left; isolation: isolate; touch-action: pan-y pinch-zoom; }
 .plate-item { position: absolute; color: #555; user-select: none; -webkit-user-select: none; }
 .plate-item button { font: inherit; text-align: left; background: transparent; border: 0; padding: 0; display: block; }
@@ -58,7 +58,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .plate-item.is-selected { z-index: 1; }
 .plate-item.is-selected .move { outline: var(--stroke, 1px) solid var(--active); }
 .plate-item.is-selected .plate-code { color: var(--active); }
-.plate-item.dragging { z-index: 2; opacity: .82; }
+.plate-item.dragging { z-index: 2; will-change: transform; }
 .plate-item .handle { position: absolute; right: 0; bottom: 0; transform: translate(26%,26%); width: var(--hit, 28px); height: var(--hit, 28px); cursor: nwse-resize; touch-action: none; }
 .plate-item .handle[hidden] { display: none; }
 .handle::after { content: ""; position: absolute; inset: 32%; border: var(--stroke, 1px) solid var(--active); background: white; }

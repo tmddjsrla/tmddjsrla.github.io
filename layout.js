@@ -47,7 +47,7 @@ export function fractionFromWidth(pixels, width) {
   return Math.pow(clamp(pixels / width, 0, 1), 1 / sizeExponent(width));
 }
 
-function plateWidth(item, width) {
+export function plateWidth(item, width) {
   if (Number.isFinite(item.displayWidth) && item.displayWidth > 0) {
     return Math.max(1, Math.round(widthFromFraction(item.displayWidth, width)));
   }

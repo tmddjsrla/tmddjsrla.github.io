@@ -1,6 +1,6 @@
-import { placeText } from './layout.js?v=6';
-import { editorItems, layoutForView } from './edition-layout.js?v=6';
-import { applyEdition, loadEdition, loadPublishedEdition } from './edition-store.js?v=4';
+import { placeText } from './layout.js?v=7';
+import { editorItems, layoutForView } from './edition-layout.js?v=7';
+import { applyEdition, loadEdition, loadPublishedEdition } from './edition-store.js?v=7';
 
 const field = document.querySelector('#field');
 const index = document.querySelector('#index');
@@ -27,6 +27,7 @@ let visit = String(Math.random());
 let rawArchive, archive, itemByKey, byProject, mixed, edition;
 let page, visible = [], cards = [], boxes = [], selected = -1, fieldHeight = 0;
 let selectionHeight = .25;
+let player;
 const positions = new Map();
 
 function el(tag, className, text) {
@@ -76,6 +77,10 @@ function makeCard(item, i) {
   link.href = plateHash(item);
   link.setAttribute('aria-label', [item.number, item.title || item.project].join(' '));
   link.dataset.id = item.id;
+  if (item.mediaType?.startsWith('video/')) {
+    link.classList.add('has-video');
+    link.setAttribute('aria-label', [item.number, item.title || item.project, 'Play video'].join(' '));
+  }
   link.setAttribute('aria-expanded', 'false');
   const img = el('img');
   img.alt = '';
@@ -98,7 +103,7 @@ function makeCard(item, i) {
     else history.replaceState({parent:page, fromField:history.state?.fromField},'',link.href);
     const bounds = link.getBoundingClientRect();
     const fraction = e.detail && bounds.height ? (e.clientY - bounds.top) / bounds.height : .25;
-    select(i, false, fraction);
+    select(i, false, fraction, true);
   });
   return link;
 }
@@ -114,12 +119,20 @@ function layout() {
     link.style.left = box.x + 'px';
     link.style.top = box.y + 'px';
     link.style.width = box.w + 'px';
-    const file = box.w * (window.devicePixelRatio || 1) > item.thumbWidth || i === selected ? item.src : (item.thumb || item.src);
+    const full = item.mediaType === 'image/gif' || box.w * (window.devicePixelRatio || 1) > item.thumbWidth || i === selected;
+    const file = full && !link.classList.contains('has-video') ? item.src : (item.thumb || item.src);
     if (img.getAttribute('src') !== file) img.src = file;
   });
   fieldHeight = Math.max(...boxes.map(b => b.bottom)) + 38;
   field.style.height = fieldHeight + 'px';
-  if (selected >= 0) annotate();
+  if (selected >= 0) { if (player) positionPlayer(); annotate(); }
+}
+
+function positionPlayer() {
+  const box = boxes[selected];
+  player.style.left = box.x + 'px';
+  player.style.top = box.y + 'px';
+  player.style.width = box.w + 'px';
 }
 
 function annotate() {
@@ -174,6 +187,13 @@ function annotate() {
 }
 
 function clearSelection() {
+  if (player) {
+    player.pause();
+    player.remove();
+    player.removeAttribute('src');
+    player.load();
+    player = null;
+  }
   if (selected >= 0 && cards[selected]) {
     cards[selected].setAttribute('aria-expanded','false');
     cards[selected].removeAttribute('aria-details');
@@ -183,7 +203,7 @@ function clearSelection() {
   note.remove();
   field.style.height = fieldHeight + 'px';
 }
-function select(i, reveal = false, fraction = .25) {
+function select(i, reveal = false, fraction = .25, playVideo = false) {
   clearSelection();
   selected = i;
   selectionHeight = Math.max(0, Math.min(1, fraction));
@@ -191,7 +211,20 @@ function select(i, reveal = false, fraction = .25) {
   cards[i].setAttribute('aria-expanded','true');
   cards[i].setAttribute('aria-details',note.id);
   if (page === 'images') cards[i].href = '#project/' + byProject.get(item.project).no;
-  cards[i].firstElementChild.src = item.src;
+  if (cards[i].classList.contains('has-video')) {
+    player = el('video','plate-video');
+    player.width = item.width;
+    player.height = item.height;
+    player.controls = true;
+    player.playsInline = true;
+    player.preload = 'metadata';
+    player.poster = item.thumb;
+    player.src = item.src;
+    player.setAttribute('aria-label', [item.number, item.title || item.project].join(' '));
+    cards[i].after(player);
+    positionPlayer();
+    if (playVideo) player.play().catch(() => {});
+  } else cards[i].firstElementChild.src = item.src;
   if (reveal) cards[i].scrollIntoView({block:'center'});
   annotate();
   document.title = [item.number, item.title, item.project].filter(Boolean).join(' · ');
@@ -246,7 +279,7 @@ function route(force = false) {
 
 document.addEventListener('click', e => {
   if (!index.contains(e.target)) setIndex(false);
-  if (selected >= 0 && !e.target.closest('a, button, nav, .note')) dismiss();
+  if (selected >= 0 && !e.target.closest('a, button, nav, .note, .plate-video')) dismiss();
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
