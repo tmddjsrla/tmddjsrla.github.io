@@ -1,5 +1,6 @@
-import { placeText } from './layout.js?v=9';
-import { editorItems, layoutForView } from './edition-layout.js?v=9';
+import { createFieldNotes } from './archive-notes.js?v=12';
+import { createPlateZoom } from './plate-zoom.js?v=12';
+import { editorItems, galleryLayout } from './edition-layout.js?v=12';
 import { applyEdition, draftKey, loadEdition, loadPublishedEdition, platePreview, publishedKey } from './edition-store.js?v=10';
 
 const field = document.querySelector('#field');
@@ -18,15 +19,25 @@ document.querySelector('#signature').addEventListener('click', reopenAll);
 const heading = document.querySelector('h1');
 const description = document.querySelector('#project-description');
 const status = document.querySelector('#status');
-const note = document.createElement('aside');
-note.id = 'annotation';
-note.className = 'note';
-const pen = document.createElement('canvas').getContext('2d');
+const zoom = createPlateZoom();
+const notes = createFieldNotes(field, {
+  activate,
+  openProject(event, i) {
+    const destination = 'project/' + byProject.get(visible[i].project).no;
+    positions.delete(destination);
+    if (page === destination) window.scrollTo(0, 0);
+  },
+  fullSize(event, i) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    zoom.open(visible[i], cards[i], i === selected ? player : null);
+  }
+});
 const preview = new URLSearchParams(location.search).get('preview') === '1';
 let visit = String(Math.random());
 let rawArchive, archive, itemByKey, byProject, mixed, edition;
 let page, visible = [], cards = [], boxes = [], selected = -1, fieldHeight = 0;
-let selectionHeight = .25;
+let measurePocket;
 let player;
 const positions = new Map();
 
@@ -77,6 +88,7 @@ function makeCard(item, i) {
   link.href = plateHash(item);
   link.setAttribute('aria-label', [item.number, item.title || item.project].join(' '));
   link.dataset.id = item.id;
+  link.dataset.index = i;
   if (item.mediaType?.startsWith('video/')) {
     link.classList.add('has-video');
     link.setAttribute('aria-label', [item.number, item.title || item.project, 'Play video'].join(' '));
@@ -90,23 +102,26 @@ function makeCard(item, i) {
   img.decoding = 'async';
   img.loading = i < 6 ? 'eager' : 'lazy';
   link.append(img, el('span', 'number', item.number));
-  link.addEventListener('click', e => {
-    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    if (selected === i) {
-      if (page !== 'images') return dismiss();
+  link.addEventListener('click', event => activate(i, event));
+  return link;
+}
+
+function activate(i, event) {
+  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+  event.preventDefault();
+  const item = visible[i];
+  if (selected === i) {
+    if (page === 'images') {
       const destination = 'project/' + byProject.get(item.project).no;
       positions.delete(destination);
       location.hash = destination;
-      return;
-    }
-    if (selected < 0) history.pushState({parent:page, fromField:true},'',link.href);
-    else history.replaceState({parent:page, fromField:history.state?.fromField},'',link.href);
-    const bounds = link.getBoundingClientRect();
-    const fraction = e.detail && bounds.height ? (e.clientY - bounds.top) / bounds.height : .25;
-    select(i, false, fraction, true);
-  });
-  return link;
+    } else zoom.open(item, cards[i], player);
+    return;
+  }
+  const href = plateHash(item);
+  if (selected < 0) history.pushState({parent:page, fromField:true},'',href);
+  else history.replaceState({parent:page, fromField:history.state?.fromField},'',href);
+  select(i, false, true);
 }
 
 function layout() {
@@ -114,13 +129,13 @@ function layout() {
   if (!cards.length) {
     boxes = [];
     fieldHeight = 0;
-    field.style.height = '0px';
+    notes.layout(boxes,0,13,-1);
     return;
   }
   if (!width) return;
   const label = cards[0].lastElementChild;
   const labelHeight = Math.ceil(label.offsetHeight + parseFloat(getComputedStyle(label).marginTop));
-  boxes = layoutForView(visible, width, page, labelHeight, page === 'images' ? visit : page);
+  boxes = galleryLayout(visible, width, page, labelHeight, page === 'images' ? visit : page, innerHeight, measurePocket);
   boxes.forEach((box,i) => {
     const link = cards[i], img = link.firstElementChild, item = visible[i];
     link.style.left = box.x + 'px';
@@ -131,8 +146,8 @@ function layout() {
     if (img.getAttribute('src') !== file) img.src = file;
   });
   fieldHeight = Math.max(...boxes.map(b => b.bottom)) + 38;
-  field.style.height = fieldHeight + 'px';
-  if (selected >= 0) { if (player) positionPlayer(); annotate(); }
+  notes.layout(boxes, fieldHeight, labelHeight, selected);
+  if (player) positionPlayer();
 }
 
 function positionPlayer() {
@@ -142,57 +157,7 @@ function positionPlayer() {
   player.style.width = box.w + 'px';
 }
 
-function annotate() {
-  const item = visible[selected];
-  const project = byProject.get(item.project);
-  note.replaceChildren();
-  note.setAttribute('aria-label', item.number + ' notes');
-  cards[selected].after(note);
-  const content = [];
-  function add(tag, cls, text, space, href) {
-    if (!text) return;
-    const node = el(tag, cls);
-    if (href) node.href = href;
-    if (cls === 'note-meta') node.addEventListener('click', () => {
-      positions.delete('project/' + project.no);
-      if (page === 'project/' + project.no) window.scrollTo(0, 0);
-    });
-    if (cls === 'note-action') {
-      node.target = '_blank';
-      node.rel = 'noopener';
-      node.setAttribute('aria-label', 'Open full-resolution plate in a new tab');
-    }
-    note.append(node);
-    const css = getComputedStyle(node);
-    content.push({node, text, font:css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily,
-      leading:Math.ceil(parseFloat(css.fontSize) * 1.17), space});
-  }
-  add('a','note-meta',[project.name, project.year].filter(Boolean).join(' · '),0,'#project/' + project.no);
-  add('h2','note-title',item.title,3);
-  add('p','', [item.caption, item.detail].filter(Boolean).join(' '),2);
-  for (const credit of new Set([project.credit, item.credit])) add('p','note-credit',credit,3);
-  add('a','note-action','full size',4,item.src);
-  const anchor = boxes[selected];
-  const fieldTop = field.getBoundingClientRect().top;
-  const viewTop = -fieldTop + 6;
-  const viewBottom = window.innerHeight - fieldTop - 6;
-  const readY = Math.max(viewTop, Math.min(viewBottom, anchor.y + anchor.h * selectionHeight));
-  const plan = placeText(field.clientWidth, {...anchor, readY, viewTop, viewBottom}, boxes, content, (part, text) => {
-    pen.font = part.font;
-    return pen.measureText(text).width;
-  });
-  if (!plan) return;
-  plan.lines.forEach((line,i) => {
-    const span = el('span','line',line.text + ' ');
-    span.style.left = line.x + 'px';
-    span.style.top = line.y + 'px';
-    span.style.setProperty('--wait', Math.min(i, 8) * 13 + 'ms');
-    content[line.pi].node.append(span);
-  });
-  field.style.height = Math.max(fieldHeight, plan.bottom + 24) + 'px';
-}
-
-function clearSelection() {
+function clearSelection(updateNotes = true) {
   if (player) {
     player.pause();
     player.remove();
@@ -203,21 +168,19 @@ function clearSelection() {
   if (selected >= 0 && cards[selected]) {
     const item = visible[selected];
     cards[selected].setAttribute('aria-expanded','false');
-    cards[selected].removeAttribute('aria-details');
+    cards[selected].setAttribute('aria-details','note-'+item.id);
     cards[selected].href = plateHash(item);
     if (item.animatedThumb) cards[selected].firstElementChild.src = platePreview(item);
   }
   selected = -1;
-  note.remove();
-  field.style.height = fieldHeight + 'px';
+  if (updateNotes) notes.pin(-1);
 }
-function select(i, reveal = false, fraction = .25, playVideo = false) {
-  clearSelection();
+function select(i, reveal = false, playVideo = false) {
+  clearSelection(false);
   selected = i;
-  selectionHeight = Math.max(0, Math.min(1, fraction));
   const item = visible[i];
   cards[i].setAttribute('aria-expanded','true');
-  cards[i].setAttribute('aria-details',note.id);
+  cards[i].setAttribute('aria-details','annotation');
   if (page === 'images') cards[i].href = '#project/' + byProject.get(item.project).no;
   if (cards[i].classList.contains('has-video')) {
     player = el('video','plate-video');
@@ -229,12 +192,18 @@ function select(i, reveal = false, fraction = .25, playVideo = false) {
     player.poster = item.thumb;
     player.src = item.src;
     player.setAttribute('aria-label', [item.number, item.title || item.project].join(' '));
+    player.dataset.index = i;
+    player.addEventListener('click', event => {
+      // Leave the native transport bar available in the inline player.
+      const bounds = player.getBoundingClientRect();
+      if (!zoom.isOpen && event.detail && event.clientY < bounds.bottom - 48) activate(i, event);
+    });
     cards[i].after(player);
     positionPlayer();
     if (playVideo) player.play().catch(() => {});
   } else cards[i].firstElementChild.src = item.src;
   if (reveal) cards[i].scrollIntoView({block:'center'});
-  annotate();
+  notes.pin(i);
   document.title = [item.number, item.title, item.project].filter(Boolean).join(' · ');
 }
 function dismiss() {
@@ -250,11 +219,11 @@ function render(next, force = false) {
   next = project ? next : 'images';
   if (next === page && !force) return;
   if (page) positions.set(page, window.scrollY);
-  clearSelection();
+  clearSelection(false);
   page = next;
   visible = project ? editorItems(archive, next) : mixed;
   cards = visible.map(makeCard);
-  field.replaceChildren(...cards);
+  measurePocket = notes.prepare(visible, cards, byProject);
   heading.className = project ? '' : 'sr-only';
   heading.textContent = project ? project.no + '  ' + project.name : 'Architecture archive';
   description.hidden = !project;
@@ -269,6 +238,7 @@ function render(next, force = false) {
 }
 
 function route(force = false) {
+  if (zoom.isOpen) zoom.close(true);
   const hash = location.hash.slice(1);
   const [kind,key] = hash.split('/');
   const item = (kind === 'plate' || kind === 'image') && itemByKey.get(key);
@@ -287,22 +257,33 @@ function route(force = false) {
 }
 
 document.addEventListener('click', e => {
+  if (zoom.isOpen || e.target.closest('dialog')) return;
   if (!index.contains(e.target)) setIndex(false);
   if (selected >= 0 && !e.target.closest('a, button, nav, .note, .plate-video')) dismiss();
 });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || zoom.isOpen || e.defaultPrevented) return;
+  notes.clearHover();
   if (!indexMenu.inert) { setIndex(false); indexToggle.focus(); }
   else if (selected >= 0) { cards[selected].focus({preventScroll:true}); dismiss(); }
 });
 navigation.addEventListener('click', () => { setIndex(false); });
-let lastWidth;
-new ResizeObserver(() => {
-  if (lastWidth !== field.clientWidth) {
-    lastWidth = field.clientWidth;
-    layout();
-  }
-}).observe(field);
+let lastWidth = 0, lastHeight = 0, resizeFrame;
+function checkViewport() {
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => {
+    const width = field.clientWidth, height = innerHeight;
+    // A phone browser's address bar can expand and collapse repeatedly during a scroll.
+    const heightChanged = Math.abs(height-lastHeight) > Math.max(95, lastHeight * .18);
+    if (width !== lastWidth || heightChanged) {
+      lastWidth = width;
+      lastHeight = height;
+      if (page) layout();
+    }
+  });
+}
+new ResizeObserver(checkViewport).observe(field);
+window.addEventListener('resize', checkViewport);
 
 try {
   const response = await fetch('archive.json?v=10', { cache: 'no-cache' });

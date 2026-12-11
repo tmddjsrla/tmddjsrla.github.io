@@ -67,30 +67,39 @@ export function plateWidth(item, width) {
   return Math.max(1, Math.round(Math.min(item.width, widthFromFraction(fraction, width))));
 }
 
-export function arrange(items, width, seed, labelHeight, grouped) {
+export function arrange(items, width, seed, labelHeight, grouped, measureNoteHeight, viewportHeight) {
   const boxes = [];
   const pockets = [];
   const base = Math.min(width, 1700);
   let y = 0;
   for (const [i, item] of items.entries()) {
     const rand = randomFor(seed + '/' + item.id);
-    const w = plateWidth(item, width);
+    // Apply the overview reduction after responsive sizing so that a given
+    // plate keeps the same overview-to-project ratio at every viewport width.
+    const projectWidth = plateWidth(item, width);
+    const w = grouped ? projectWidth : Math.max(1, Math.round(projectWidth * .7));
     const labelWidth = numberWidth(item.number, item.mediaType, labelHeight);
     const occupiedW = Math.min(width, Math.max(w, labelWidth));
     const h = Math.ceil(w * item.height / item.width) + labelHeight;
-    const gap = Math.round(clamp(width * (.012 + rand() * .018), 12, 40));
+    const gap = Math.round(clamp(width * (.012 + rand() * .018), 12, 40) * (grouped ? 1 : .8));
     const previous = boxes[i - 1];
     if (previous) {
       // Small offsets keep the reading order visible without sharing baselines.
       const advance = previous.w * previous.h / width;
-      y = Math.round(previous.y + 11 + advance * (.38 + rand() * .56) + rand() * Math.min(base * .035, 36));
+      const offset = advance * (.38 + rand() * .56);
+      const step = 11 + rand() * Math.min(base * .035, 36);
+      y = Math.round(previous.y + offset + step * (grouped ? 1 : .75));
     } else y = Math.round(5 + rand() * Math.min(26, width * .025));
-    // Leave a local patch of paper for reading before placing the next work.
-    // Two notes can use the same patch because only one is visible at a time.
+    // Protect a little space near each plate. In the denser overview the
+    // active note can flow into additional free space line by line.
     const pocketW = Math.min(width, Math.round(clamp(width * (.19 + rand() * .14), 108, 260)));
     const chars = [item.project, item.title, item.caption, item.detail, item.credit].filter(Boolean).join(' ').length;
-    const pocketH = Math.ceil((5 + chars * 5.8 / Math.max(60, pocketW - 12)) * 14);
-    const offsets = [
+    const estimated = grouped ? Math.ceil((5 + chars * 5.8 / Math.max(60, pocketW - 12)) * 14) : 42;
+    const pocketH = measureNoteHeight ? Math.ceil(measureNoteHeight(item, pocketW - 2)) : estimated;
+    const tall = measureNoteHeight && h > viewportHeight * .68 && h > w * 1.8 &&
+      occupiedW + 11 + pocketW <= width;
+    const readingY = Math.round(Math.max(0, (h - pocketH) / 2));
+    const offsets = tall ? [{dx:occupiedW + 11, dy:readingY}, {dx:-pocketW - 11, dy:readingY}] : [
       {dx:occupiedW + 11, dy:4}, {dx:-pocketW - 11, dy:4},
       {dx:0, dy:h + 10}, {dx:occupiedW-pocketW, dy:h + 10}
     ];
@@ -113,7 +122,7 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     for (const top of candidates) {
       const free = clearSpans(width, obstacles, top, h, gap);
       for (const {dx,dy} of offsets) {
-        const air = clearSpans(width, boxes, top+dy, pocketH, 9);
+        const air = clearSpans(width, measureNoteHeight ? obstacles : boxes, top+dy, pocketH, 9);
         for (const [l,r] of free) for (const [al,ar] of air) {
           const min = Math.ceil(Math.max(l, al - dx));
           const max = Math.floor(Math.min(r - occupiedW, ar - dx - pocketW));
@@ -129,6 +138,112 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     const pocket = {x:x+dx, y:top+dy, right:x+dx+pocketW, bottom:top+dy+pocketH};
     pockets.push(pocket);
     boxes.push({x, y:top, w, h, labelWidth, right:x+occupiedW, bottom:top+h, pocket});
+  }
+  return boxes;
+}
+
+export function mobilePlateWidth(item, width, profile) {
+  const original = plateWidth(item, width);
+  const aspect = item.width / item.height;
+  const shrink = clamp(.30 - .055 * Math.log2(aspect), .17, .39);
+  const preferred = original * (1 - shrink * profile.strength);
+  const heightLimit = profile.height * .37 * aspect;
+  const fit = original + (Math.min(original, heightLimit) - original) * profile.strength;
+  return Math.max(1, Math.round(Math.min(preferred, fit)));
+}
+
+// Deal a shuffled set of horizontal bands before repeating any band. The
+// continuous target inside each band leaves consecutive groups off-grid.
+function mobileTargets(seed) {
+  const rand = randomFor(seed + '/field');
+  let bands = [];
+  return () => {
+    if (!bands.length) {
+      bands = [0, 1, 2, 3, 4];
+      for (let i = bands.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [bands[i], bands[j]] = [bands[j], bands[i]];
+      }
+    }
+    const band = bands.pop();
+    const edges = [[0,.11],[.14,.35],[.37,.63],[.65,.86],[.89,1]];
+    const [left, right] = edges[band];
+    return left + rand() * (right-left);
+  };
+}
+
+export function arrangeMobileGallery(items, width, seed, labelHeight, grouped, profile) {
+  const boxes = [], occupied = [];
+  const targetFor = mobileTargets(seed);
+  const edge = Math.min(Math.round(width * .12), Math.round(clamp(width * .023, 5, 15)));
+  const inner = width - 2 * edge;
+  let previousGroup;
+  for (const item of items) {
+    const rand = randomFor(seed + '/' + item.id);
+    const preferred = mobilePlateWidth(item, width, profile);
+    const w = Math.min(inner, grouped ? preferred : Math.max(1, Math.round(preferred * .7)));
+    const h = Math.ceil(w * item.height / item.width) + labelHeight;
+    const labelWidth = numberWidth(item.number, item.mediaType, labelHeight);
+    const used = Math.min(inner, Math.max(labelWidth, w));
+    const noteW = Math.min(inner, Math.round(clamp(width * (.42 + rand() * .045), 118, 230)));
+    const chars = [item.project, item.title, item.caption, item.detail, item.credit].filter(Boolean).join(' ').length;
+    const estimated = 14 * (5 + Math.ceil(chars * 5.5 / noteW));
+    const noteH = Math.ceil(profile.measureNoteHeight?.(item, Math.max(1, noteW - 2)) || estimated);
+    const gap = Math.round(clamp(width * .03, 9, 18));
+    let target = targetFor();
+    if (grouped && Number.isFinite(item.anchor)) {
+      // Use a target for the centre of the image itself. Interpolating its
+      // left edge towards a group anchor compresses wider works into the
+      // middle of a phone display twice: first by the anchor and then by
+      // the width of the plate. Keep a modest bias for related studies.
+      const centre = .13 + .74 * target + (clamp(item.anchor, 0, 1)-.5) * .27;
+      target = clamp(width * centre - w / 2, edge, width - edge - used);
+    } else {
+      target = edge + target * (inner - used);
+    }
+    const related = grouped && previousGroup === item.group;
+    const rhythm = Math.min(width, 490) * ((related ? .07 : .12) + rand() * .12);
+    const previous = boxes.at(-1);
+    const y = previous ? Math.round(previous.y + rhythm) :
+      Math.round(Math.min(width, 490) * ((grouped ? .035 : .12) + rand() * .11));
+    const align = Math.round((h - noteH) * .5);
+    const offsets = [
+      [used + gap, 0], [-noteW - gap, 0],
+      [used + gap, align], [-noteW - gap, align],
+      [0, h + gap], [used - noteW, h + gap], [Math.round((used-noteW)/2), h + gap]
+    ];
+    // Both the image and the reading area must remain free on a small
+    // screen. Try the requested lateral position farther down if the first
+    // available row would repeatedly force the work against the same edge.
+    const near = occupied.filter(b => b.bottom + gap > y + Math.min(0, align));
+    const tops = [...new Set([y, ...near.map(b => Math.ceil(b.bottom + gap)).filter(top=>top>y)])].sort((a,b) => a-b);
+    let chosen;
+    for (const top of tops) {
+      const descent = (top - y) * .65;
+      if (chosen && descent > chosen.cost) break;
+      const free = clearSpans(width, near, top, h, gap);
+      const alongside = clearSpans(width, near, top, noteH, gap);
+      const centred = clearSpans(width, near, top + align, noteH, gap);
+      const below = clearSpans(width, near, top + h + gap, noteH, gap);
+      for (const [dx,dy] of offsets) {
+        if (top + dy < 0) continue;
+        const air = dy === 0 ? alongside : dy === align ? centred : below;
+        for (const [l,r] of free) for (const [al,ar] of air) {
+          const min = Math.ceil(Math.max(edge, l, edge - dx, al - dx));
+          const max = Math.floor(Math.min(width-edge-used, r-used, width-edge-dx-noteW, ar-dx-noteW));
+          if (min > max) continue;
+          const x = clamp(Math.round(target), min, max);
+          const cost = descent + Math.abs(x-target) * 1.7 + (dy > h ? 8 : 0);
+          if (!chosen || cost < chosen.cost) chosen = {x, top, dx, dy, cost};
+        }
+      }
+    }
+    const {x,top,dx,dy} = chosen;
+    const pocket = {x:x+dx, y:top+dy, right:x+dx+noteW, bottom:top+dy+noteH};
+    const box = {x, y:top, w, h, labelWidth, right:x+used, bottom:top+h, pocket};
+    boxes.push(box);
+    occupied.push(box, pocket);
+    previousGroup = item.group;
   }
   return boxes;
 }

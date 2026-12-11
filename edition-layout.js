@@ -1,5 +1,5 @@
-import { arrange, numberWidth, plateWidth } from './layout.js?v=9';
-export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=9';
+import { arrange, arrangeMobileGallery, mobilePlateWidth, numberWidth, plateWidth } from './layout.js?v=12';
+export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=12';
 
 // Project pages follow the saved sequence. Each visit to all uses its own seed.
 export function editorItems(archive, scope, seed = scope) {
@@ -102,20 +102,23 @@ export function resizeFreeBox(current, desiredWidth, ratio, labelHeight, obstacl
   return sized(low);
 }
 
-function positionBox(item, width, labelHeight) {
-  const w = plateWidth(item, width);
+function positionBox(item, width, labelHeight, profile) {
+  const authored = plateWidth(item, width);
+  const w = profile?.strength ? mobilePlateWidth(item, width, profile) : authored;
   const h = Math.ceil(w * item.height / item.width) + labelHeight;
   const labelWidth = numberWidth(item.number, item.mediaType, labelHeight);
-  return at({w, h, labelWidth}, item.position.x * width, item.position.y * width);
+  // Scaling a saved plate about its horizontal centre keeps its relationship
+  // to its neighbours when moving from the editing canvas to a phone.
+  return at({w, h, labelWidth}, item.position.x * width + (authored-w)/2, item.position.y * width);
 }
 
-function positionProject(items, width, seed, labelHeight) {
+function positionProject(items, width, seed, labelHeight, profile) {
   const boxes = new Array(items.length);
   const placed = [];
   const automatic = [];
   items.forEach((item, i) => {
     if (!item.position) { automatic.push(i); return; }
-    const target = positionBox(item, width, labelHeight);
+    const target = positionBox(item, width, labelHeight, profile);
     const box = nearestFreeBox(target, placed, width, target, placed.at(-1));
     placed.push(box);
     boxes[i] = box;
@@ -123,7 +126,9 @@ function positionProject(items, width, seed, labelHeight) {
   // Plates added to the catalogue later still appear, after the authored group.
   if (automatic.length) {
     const offset = Math.ceil(placed.reduce((bottom, p) => Math.max(bottom, p.bottom), 0)) + 20;
-    const extra = arrange(automatic.map(i => items[i]), width, seed, labelHeight, true);
+    const remaining = automatic.map(i => items[i]);
+    const extra = profile?.strength ? arrangeMobileGallery(remaining, width, seed, labelHeight, true, profile) :
+      arrange(remaining, width, seed, labelHeight, true, profile?.measureNoteHeight, profile?.height);
     automatic.forEach((index, i) => {
       const box = extra[i];
       box.y += offset;
@@ -140,4 +145,16 @@ export function layoutForView(items, width, scope, labelHeight, seed = scope) {
   if (!Number.isFinite(width) || width <= 0 || !items.length) return [];
   if (scope !== 'images' && items.some(item => item.position)) return positionProject(items, width, seed, labelHeight);
   return arrange(items, width, seed, labelHeight, scope !== 'images');
+}
+
+export function galleryLayout(items, width, scope, labelHeight, seed = scope, viewportHeight = 0, measureNoteHeight) {
+  if (!Number.isFinite(width) || width <= 0 || !items.length) return [];
+  const height = viewportHeight || width * 1.8;
+  const narrow = clamp((750 - width) / 300, 0, 1);
+  const landscape = clamp((530 - height) / 160, 0, 1) * clamp((990 - width) / 170, 0, 1);
+  const profile = {strength:Math.max(narrow, landscape), height, measureNoteHeight};
+  const grouped = scope !== 'images';
+  if (grouped && items.some(item => item.position)) return positionProject(items, width, seed, labelHeight, profile);
+  if (profile.strength) return arrangeMobileGallery(items, width, seed, labelHeight, grouped, profile);
+  return arrange(items, width, seed, labelHeight, grouped, measureNoteHeight, height);
 }

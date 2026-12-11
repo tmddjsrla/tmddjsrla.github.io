@@ -1,0 +1,58 @@
+html:has(.plate-zoom[open]) { overflow: hidden; }
+.plate-zoom-origin { visibility: hidden; }
+.plate-zoom {
+  --zoom-top: max(40px, env(safe-area-inset-top));
+  --zoom-bottom: max(12px, env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #191919;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.plate-zoom::backdrop { background: transparent; }
+.plate-zoom-shade { position: absolute; inset: 0; background: white; }
+.plate-zoom-surface {
+  position: absolute;
+  inset: var(--zoom-top) max(8px, env(safe-area-inset-right)) var(--zoom-bottom) max(8px, env(safe-area-inset-left));
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.plate-zoom-frame {
+  position: relative;
+  flex: none;
+  margin: auto;
+  transform-origin: left top;
+  width: max(var(--zoom-min-width), min(100%, calc((100vh - var(--zoom-top) - var(--zoom-bottom)) * var(--plate-ratio))));
+  width: max(var(--zoom-min-width), min(100%, calc((100dvh - var(--zoom-top) - var(--zoom-bottom)) * var(--plate-ratio))));
+  aspect-ratio: var(--plate-ratio);
+  cursor: zoom-out;
+}
+.plate-zoom-frame > img, .plate-zoom-frame > video {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* An inline player can carry a pixel width from the archive layout. */
+.plate-zoom-frame > video.plate-video { width: 100% !important; cursor: auto; }
+.plate-zoom-close {
+  position: absolute;
+  z-index: 1;
+  top: max(0px, env(safe-area-inset-top));
+  right: max(var(--edge, 14px), env(safe-area-inset-right));
+  min-height: 38px;
+  padding: 3px 0 3px 10px;
+  font-size: .875rem;
+  background: transparent;
+}
