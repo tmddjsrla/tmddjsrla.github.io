@@ -1,5 +1,5 @@
-import { arrange, arrangeMobileGallery, mobilePlateWidth, numberWidth, plateWidth, reserveProjectNotes } from './layout.js?v=13';
-export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=13';
+import { arrange, arrangeMobileGallery, mobilePlateWidth, numberWidth, plateWidth, reserveProjectNotes, spaceGallery } from './layout.js?v=14';
+export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=14';
 
 // Project pages follow the saved sequence. Each visit to all uses its own seed.
 export function editorItems(archive, scope, seed = scope) {
@@ -154,10 +154,14 @@ export function galleryLayout(items, width, scope, labelHeight, seed = scope, vi
   const landscape = clamp((530 - height) / 160, 0, 1) * clamp((990 - width) / 170, 0, 1);
   const profile = {strength:Math.max(narrow, landscape), height, measureNoteHeight};
   const grouped = scope !== 'images';
+  let boxes;
   if (grouped && items.some(item => item.position)) {
     const targets = positionProject(items, width, seed, labelHeight, profile);
-    return measureNoteHeight ? reserveProjectNotes(items, targets, width, profile) : targets;
+    boxes = measureNoteHeight ? reserveProjectNotes(items, targets, width, profile) : targets;
+  } else if (profile.strength) {
+    boxes = arrangeMobileGallery(items, width, seed, labelHeight, grouped, profile);
+  } else {
+    boxes = arrange(items, width, seed, labelHeight, grouped, measureNoteHeight, height);
   }
-  if (profile.strength) return arrangeMobileGallery(items, width, seed, labelHeight, grouped, profile);
-  return arrange(items, width, seed, labelHeight, grouped, measureNoteHeight, height);
+  return spaceGallery(boxes, items, width, height, grouped);
 }

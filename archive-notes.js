@@ -77,17 +77,23 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
   function updateVisibility() {
     scrollFrame = 0;
     const top = field.getBoundingClientRect().top;
-    const height = innerHeight, edge = clamp(height * .16, 44, 155);
-    const strength = (y, bottom) => clamp(Math.min((top+bottom)/edge,(height-top-y)/edge),0,1).toFixed(2);
+    const height = innerHeight, labelEdge = clamp(height * .16, 44, 155);
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i], box = boxes[i];
       if (!box || !entry.plan) continue;
-      const ink = strength(entry.top,entry.plan.bottom);
+      // Track the middle of a short caption. For a long one, keep it readable
+      // while its middle lines pass through the same part of the viewport.
+      const inset = Math.min((entry.plan.bottom - entry.top) / 2, height * .32);
+      const fromTop = (top + entry.plan.bottom - inset) / height;
+      const fromBottom = 1 - (top + entry.top + inset) / height;
+      const t = clamp((Math.min(fromTop, fromBottom) - .28) / .16, 0, 1);
+      const ink = (t * t * (3 - 2 * t)).toFixed(3);
       if (entry.ink !== ink) {
         entry.node.style.setProperty('--visibility',ink);
+        entry.node.classList.toggle('is-dormant', ink === '0.000');
         entry.ink = ink;
       }
-      const labelInk = strength(box.bottom-labelHeight,box.bottom);
+      const labelInk = clamp(Math.min(top + box.bottom, height - top - box.bottom + labelHeight) / labelEdge, 0, 1).toFixed(2);
       if (entry.labelInk !== labelInk) {
         cards[i].lastElementChild.style.setProperty('--visibility',labelInk);
         entry.labelInk = labelInk;
@@ -110,11 +116,20 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
     cards[i].setAttribute('aria-details',node.id);
     for (const link of node.querySelectorAll('a')) link.tabIndex = active ? 0 : -1;
   }
-  function pin(i) {
+  function pin(i, reveal = false) {
     const previous = pinned;
     pinned = i;
     paint(previous);
     paint(i);
+    if (!reveal || !entries[i]?.plan) return;
+    const rect = entries[i].node.getBoundingClientRect();
+    const readable = Math.min(rect.height, 96, innerHeight * .24);
+    const edge = 12;
+    // A tap at the screen edge can select a plate whose caption is just offscreen.
+    const down = rect.top + readable + edge - innerHeight;
+    const up = rect.bottom - readable - edge;
+    const delta = Math.max(0, down) + Math.min(0, up);
+    if (delta) window.scrollBy({top:delta, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   }
   function hover(i) {
     clearTimeout(leaveTimer);
@@ -128,13 +143,16 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
     boxes = newBoxes;
     labelHeight = numberHeight;
     const plans = planFieldNotes(field.clientWidth, boxes, entries.map(e=>e.parts), measure);
-    let bottom = baseHeight;
+    let bottom = baseHeight, firstMiddle = Infinity, lastMiddle = 0;
     entries.forEach((entry,i) => {
       const plan = plans[i];
       if (!plan?.lines.length) { entry.node.hidden = true; return; }
       entry.node.hidden = false;
       entry.plan = plan;
       entry.top = Math.min(...plan.lines.map(l => l.y));
+      const middle = (entry.top + plan.bottom) / 2;
+      firstMiddle = Math.min(firstMiddle,middle);
+      lastMiddle = Math.max(lastMiddle,middle);
       const left = Math.min(...plan.lines.map(l => l.x));
       Object.assign(entry.node.style,{left:left+'px',top:entry.top+'px',
         width:(Math.max(...plan.lines.map(l => l.right))-left)+'px',height:(plan.bottom-entry.top)+'px'});
@@ -150,7 +168,10 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
       }
       bottom = Math.max(bottom,plan.bottom + 16);
     });
-    field.style.height = bottom+'px';
+    // Allow even the first and last captions to reach the reading band.
+    const main = field.parentElement;
+    main.style.paddingTop = Math.max(0, innerHeight * .44 - main.offsetTop - firstMiddle) + 'px';
+    field.style.height = (boxes.length ? Math.max(bottom, lastMiddle + innerHeight * .48) : bottom) + 'px';
     pin(selected);
     updateVisibility();
   }

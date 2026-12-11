@@ -152,6 +152,50 @@ export function mobilePlateWidth(item, width, profile) {
   return Math.max(1, Math.round(Math.min(preferred, fit)));
 }
 
+// Move a plate and its annotation as one piece. Separate works that share a
+// horizontal lane while allowing works in different lanes to sit side by side.
+export function spaceGallery(boxes, items, width, height, grouped) {
+  const horizontalGap = clamp(width * .012, 4, 9);
+  const baseGap = clamp(Math.min(width, height) * .089, 28, 72);
+  const occupied = [];
+  let previousTop = 0;
+  let studyBreaks = 0;
+  return boxes.map((box, i) => {
+    const note = box.pocket;
+    const parts = note ? [box, note] : [box];
+    const longNoteGap = note ? clamp((note.bottom - note.y) * .14, 0, 36) : 0;
+    const space = baseGap + longNoteGap;
+    const changesStudy = grouped && i && items[i].group !== items[i - 1].group;
+    if (changesStudy) studyBreaks += baseGap * .38;
+    const desiredTop = box.y * 1.16 + studyBreaks;
+    const minimumTop = i ? previousTop + Math.min(12, Math.max(0, box.y - boxes[i - 1].y)) : 0;
+    let dy = Math.ceil(Math.max(desiredTop, minimumTop) - box.y);
+    const intervals = [];
+    for (const part of parts) {
+      for (const other of occupied) {
+        if (part.x >= other.right + horizontalGap || part.right <= other.x - horizontalGap) continue;
+        const gap = Math.max(space, other.space);
+        const from = other.y - gap - part.bottom;
+        const to = other.bottom + gap - part.y;
+        if (to > dy) intervals.push([from, to]);
+      }
+    }
+    intervals.sort((a, b) => a[0] - b[0]);
+    for (const [from, to] of intervals) {
+      if (from >= dy) break;
+      if (to > dy) dy = Math.ceil(to);
+    }
+    const moved = {...box, y:box.y + dy, bottom:box.bottom + dy};
+    occupied.push({x:box.x, right:box.right, y:moved.y, bottom:moved.bottom, space});
+    if (note) {
+      moved.pocket = {...note, y:note.y + dy, bottom:note.bottom + dy};
+      occupied.push({...moved.pocket, space});
+    }
+    previousTop = moved.y;
+    return moved;
+  });
+}
+
 // Deal a shuffled set of horizontal bands before repeating any band. The
 // continuous target inside each band leaves consecutive groups off-grid.
 function mobileTargets(seed) {

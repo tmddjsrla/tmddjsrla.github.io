@@ -46,18 +46,20 @@ main { margin: 0 var(--edge); }
 .plate.has-video .number::after { content: ' ▷'; }
 .plate .number { display: block; width: fit-content; white-space: nowrap; margin-top: 1px; font-size: .75rem; line-height: 1; letter-spacing: -.025em; font-variant-numeric: tabular-nums; color: #949494; opacity: var(--visibility,1); }
 .plate.is-emphasized .number { color: #171717; opacity: 1; }
-.note { --ink: #989898; --muted-ink: #a4a4a4; position: absolute; color: var(--ink); opacity: var(--visibility,0); pointer-events: none; z-index: 1; font-size: .703125rem; line-height: 1.15; }
+.note { --ink: #bcbcbc; --muted-ink: #c5c5c5; position: absolute; color: var(--ink); opacity: var(--visibility,0); pointer-events: none; z-index: 1; font-size: .703125rem; line-height: 1.15; }
 .note.is-emphasized { --ink: #191919; --muted-ink: #575757; opacity: 1; }
 .note p, .note h2 { margin: 0; font: inherit; }
 .note .line { position: absolute; display: block; white-space: pre; pointer-events: auto; }
+.note.is-dormant:not(.is-emphasized) .line { pointer-events: none; }
 .note .note-title { font-weight: 600; }
 .note .note-meta, .note .note-credit, .note .note-action { color: var(--muted-ink); font-size: inherit; }
-.note-meta .line { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: #aaa; }
+.note-meta .line { text-decoration: underline; text-underline-offset: 2px; }
 .note a:hover .line, .note button:hover .line { text-decoration: underline; }
 .note a:focus-visible, .note button:focus-visible { outline: 0; }
 .note a:focus-visible .line, .note button:focus-visible .line { outline: 1px dotted; outline-offset: 2px; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media (prefers-reduced-motion: no-preference) {
-  .note, .plate .number { transition: opacity .18s linear, color .15s ease; }
+  .note { transition: color .15s ease; }
+  .plate .number { transition: opacity .18s linear, color .15s ease; }
   .note-meta, .note-credit, .note-action { transition: color .15s ease; }
 }
