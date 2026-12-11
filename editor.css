@@ -44,7 +44,10 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .history button { padding-inline: 8px; }
 .instructions { margin: 12px 0 0; word-break: keep-all; }
 .work-area { display: flex; flex-direction: column; min-width: 0; overflow: hidden; position: relative; }
-.stage-info { align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px 20px; font-variant-numeric: tabular-nums; }
+.stage-info { gap: 8px; padding: 5px 20px; font-variant-numeric: tabular-nums; }
+#view-title { flex: 1; min-width: 0; }
+#view-size, #delete-plate { flex-shrink: 0; }
+#delete-plate { font-size: 13px; min-height: 32px; }
 #scroll-area { flex: 1; overflow: auto; padding: 6px clamp(8px, 2vw, 30px) 36px; scrollbar-gutter: stable; overscroll-behavior: contain; overflow-anchor: none; }
 #scroll-area:focus-visible { outline-offset: -2px; }
 #stage-wrap { position: relative; overflow: clip; overflow-clip-margin: 4px; margin: 0 auto; background: white; outline: 1px solid var(--edge); }

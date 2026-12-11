@@ -228,12 +228,13 @@ export function applyEdition(archive, edition) {
   const items = [];
   for (const project of archive.projects) {
     const settings = edition.projects[project.no];
+    const deleted = new Set(Array.isArray(settings?.deleted) ? settings.deleted : []);
     const group = new Map(all.filter(item => item.project === project.name).map(item => [item.id, item]));
     const ids = new Set([...(settings?.order || []), ...group.keys()]);
     let index = 0;
     for (const id of positionOrder(ids, settings?.positions)) {
       const item = group.get(id);
-      if (!item) continue;
+      if (!item || deleted.has(id)) continue;
       items.push({ ...item, number: project.no + '.' + String(++index).padStart(2, '0'),
         displayWidth: settings?.widths?.[id] ?? item.displayWidth, position: settings?.positions?.[id],
         positionWidth: settings?.positionWidth });
@@ -333,11 +334,29 @@ function positionsAt(edition, no, width) {
 }
 
 function rebase(base, desired, current) {
-  const projects = { ...current.projects };
-  for (const no of new Set([...Object.keys(base.projects), ...Object.keys(desired.projects)])) {
-    const prior = base.projects[no] || {}, edit = desired.projects[no] || {}, latest = projects[no] || {};
-    if (same(prior, edit)) continue;
-    let order = same(prior.order, edit.order) ? latest.order || [] : edit.order || [];
+  const byId = uploads => Object.fromEntries(uploads.map(item => [item.id, item]));
+  const baseline = byId(base.uploads), local = byId(desired.uploads), remote = byId(current.uploads);
+  const merged = mergeMap(baseline, local, remote);
+  for (const id of Object.keys(merged)) {
+    if (!baseline[id] || !local[id]) continue;
+    if (remote[id]) merged[id] = mergeMap(baseline[id], local[id], remote[id]);
+    else delete merged[id]; // A stale caption edit cannot restore a removed upload.
+  }
+  const uploads = Object.values(merged);
+  const projects = {};
+  for (const no of new Set([...Object.keys(base.projects), ...Object.keys(desired.projects), ...Object.keys(current.projects)])) {
+    const prior = base.projects[no] || {}, edit = desired.projects[no] || {}, latest = current.projects[no] || {};
+    const before = new Set(prior.deleted), after = new Set(edit.deleted), deleted = new Set(latest.deleted);
+    for (const id of before) if (!after.has(id)) deleted.delete(id);
+    for (const id of after) if (!before.has(id)) deleted.add(id);
+    const name = editingArchive?.projects.find(p => p.no === no)?.name;
+    const members = new Set(editingArchive?.items.filter(item => item.project === name).map(item => item.id));
+    for (const id of [...deleted]) if (editingArchive && !members.has(id)) deleted.delete(id);
+    for (const item of uploads) if (item.project === name) members.add(item.id);
+    const visible = id => !deleted.has(id) && (editingArchive ? members.has(id) : !uploadId.test(id) || !!merged[id]);
+    // Removing an item alone should preserve another editor's order for the survivors.
+    const oldOrder = (prior.order || []).filter(visible), editedOrder = (edit.order || []).filter(visible);
+    let order = same(oldOrder, editedOrder) ? (latest.order || []).filter(visible) : editedOrder;
     const widths = mergeMap(prior.widths || {}, edit.widths || {}, latest.widths || {});
     let positions = mergeMap(prior.positions || {}, edit.positions || {}, latest.positions || {});
     let positionWidth = prior.positionWidth === edit.positionWidth ? latest.positionWidth : edit.positionWidth;
@@ -350,19 +369,15 @@ function rebase(base, desired, current) {
       positions = mergeMap(positionsAt(base, no, positionWidth), edit.positions,
         positionsAt(current, no, positionWidth));
     }
+    for (const id of Object.keys(widths)) if (!visible(id)) delete widths[id];
+    for (const id of Object.keys(positions)) if (!visible(id)) delete positions[id];
     if (Object.keys(positions).length) {
       order = positionOrder(new Set([...order, ...Object.keys(positions)]), positions);
       projects[no] = {order, widths, positions, positionWidth: positionWidth || latest.positionWidth || edit.positionWidth};
-    } else if (order.length || Object.keys(widths).length) projects[no] = {order, widths};
-    else delete projects[no];
+    } else if (order.length || Object.keys(widths).length || deleted.size) projects[no] = {order, widths};
+    if (deleted.size) projects[no].deleted = [...deleted];
   }
-  const byId = uploads => Object.fromEntries(uploads.map(item => [item.id, item]));
-  const baseline = byId(base.uploads), local = byId(desired.uploads), latest = byId(current.uploads);
-  const merged = mergeMap(baseline, local, latest);
-  for (const id of Object.keys(merged)) {
-    if (baseline[id] && local[id] && latest[id]) merged[id] = mergeMap(baseline[id], local[id], latest[id]);
-  }
-  return {version: 2, projects, uploads: Object.values(merged)};
+  return {version: 2, projects, uploads};
 }
 
 function failure(response) {
@@ -372,9 +387,9 @@ function failure(response) {
 
 async function sendMedia(item) {
   if (!uploadId.test(item.id)) throw new Error('도판 식별자를 확인할 수 없습니다.');
-  const record = await storedImage(item.id);
+  const record = await storedImage(item.id).catch(() => undefined);
   if (!record) {
-    // A different tab may already have published the same draft and released its local files.
+    // Undo can restore a previously published upload after its local blobs were released.
     const uploaded = await Promise.all([item.src, item.thumb].map(path => fetch(mediaUrl(path), {method:'HEAD'})));
     if (uploaded.every(response => response.ok)) return;
     throw new Error((item.filename || item.id) + ' 원본을 현재 기기에서 찾을 수 없습니다.');

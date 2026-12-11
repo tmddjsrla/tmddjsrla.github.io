@@ -17,9 +17,10 @@ h1, p, nav { margin: 0; }
 h1 { font-size: inherit; font-weight: 400; }
 #signature, #index-toggle { display: inline-block; padding: 5px 0 6px; }
 #signature { letter-spacing: -.025em; }
-.project-intro { max-width: min(42ch, 76%); }
+.project-intro { max-width: 100%; }
 .project-intro:has(#project-description:not([hidden])) { padding: 2px 0 8px; }
-#project-description { max-width: 39ch; font-size: .703125rem; line-height: 1.2; margin-top: 2px; }
+#project-description { max-width: 62ch; font-size: .703125rem; line-height: 1.35; margin-top: 4px; }
+#project-description p + p { margin-top: .55em; }
 #index { position: absolute; top: 9px; right: 0; text-align: right; max-width: min(66vw, 24rem); pointer-events: none; }
 #index-toggle, #index-menu:not([inert]) { pointer-events: auto; }
 #index-toggle { background: white; }

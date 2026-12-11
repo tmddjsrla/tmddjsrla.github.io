@@ -1,6 +1,6 @@
 import { placeText } from './layout.js?v=9';
 import { editorItems, layoutForView } from './edition-layout.js?v=9';
-import { applyEdition, draftKey, loadEdition, loadPublishedEdition, platePreview, publishedKey } from './edition-store.js?v=9';
+import { applyEdition, draftKey, loadEdition, loadPublishedEdition, platePreview, publishedKey } from './edition-store.js?v=10';
 
 const field = document.querySelector('#field');
 const index = document.querySelector('#index');
@@ -111,7 +111,13 @@ function makeCard(item, i) {
 
 function layout() {
   const width = field.clientWidth;
-  if (!width || !cards.length) return;
+  if (!cards.length) {
+    boxes = [];
+    fieldHeight = 0;
+    field.style.height = '0px';
+    return;
+  }
+  if (!width) return;
   const label = cards[0].lastElementChild;
   const labelHeight = Math.ceil(label.offsetHeight + parseFloat(getComputedStyle(label).marginTop));
   boxes = layoutForView(visible, width, page, labelHeight, page === 'images' ? visit : page);
@@ -252,7 +258,8 @@ function render(next, force = false) {
   heading.className = project ? '' : 'sr-only';
   heading.textContent = project ? project.no + '  ' + project.name : 'Architecture archive';
   description.hidden = !project;
-  description.textContent = project?.description || '';
+  const paragraphs = project?.description.split(/\n\s*\n/).filter(Boolean) || [];
+  description.replaceChildren(...paragraphs.map(text => el('p', '', text)));
   for (const a of navigation.children) {
     if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -298,7 +305,7 @@ new ResizeObserver(() => {
 }).observe(field);
 
 try {
-  const response = await fetch('archive.json?v=9', { cache: 'no-cache' });
+  const response = await fetch('archive.json?v=10', { cache: 'no-cache' });
   if (!response.ok) throw Error();
   rawArchive = await response.json();
   installEdition(await readEdition());

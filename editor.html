@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex">
   <title>배치 편집 · Seungeon Kim</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="editor.css?v=9">
-  <script type="module" src="editor.js?v=9"></script>
+  <link rel="stylesheet" href="editor.css?v=10">
+  <script type="module" src="editor.js?v=10"></script>
 </head>
 <body>
   <header class="bar">
@@ -52,7 +52,10 @@
       <p class="instructions">도판을 끌어 빈자리에 놓으세요. 다른 도판에 닿으면 가장자리를 따라 움직입니다. 번호는 위에서 아래로, 같은 높이에서는 왼쪽부터 붙습니다. 모서리를 끌면 크기가 바뀝니다.</p>
     </aside>
     <section class="work-area" aria-label="편집 캔버스">
-      <div class="stage-info"><span id="view-title"></span><span id="view-size" aria-live="polite"></span></div>
+      <div class="stage-info">
+        <span id="view-title"></span><span id="view-size" aria-live="polite"></span>
+        <button type="button" class="action" id="delete-plate" disabled>도판 삭제</button>
+      </div>
       <div id="scroll-area" tabindex="0" aria-label="이미지와 영상을 놓을 프로젝트 캔버스">
         <div id="stage-wrap"><div id="stage" aria-label="도판 배치"></div></div>
         <span class="drop-prompt" aria-hidden="true">이 위치에 도판 추가</span>

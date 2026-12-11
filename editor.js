@@ -1,10 +1,11 @@
 import { editorItems, layoutForView, fractionFromWidth, widthFromFraction, nearestFreeBox, resizeFreeBox, numberWidth } from './edition-layout.js?v=9';
-import { applyEdition, clearDraft, loadEdition, platePreview, saveDraft, stageImage } from './edition-store.js?v=9';
-import { initPublisher } from './editor-publish.js?v=9';
+import { applyEdition, clearDraft, loadEdition, platePreview, saveDraft, stageImage } from './edition-store.js?v=10';
+import { initPublisher } from './editor-publish.js?v=10';
 
 const byId = id => document.getElementById(id);
 const scopeControl = byId('scope');
 const plateControl = byId('plate-choice');
+const deleteControl = byId('delete-plate');
 const slider = byId('width-slider');
 const orderControl = byId('order-position');
 const scrollArea = byId('scroll-area');
@@ -51,7 +52,7 @@ function history() {
 function remember() {
   const name = currentProject().name;
   const previous = history();
-  previous.push({ settings: draft.projects[projectNo], uploads: draft.uploads.filter(item => item.project === name) });
+  previous.push({ selected, settings: draft.projects[projectNo], uploads: draft.uploads.filter(item => item.project === name) });
   if (previous.length > 45) previous.shift();
 }
 function changeProject(settings, newUploads = [], recordHistory = true) {
@@ -65,13 +66,16 @@ function changeProject(settings, newUploads = [], recordHistory = true) {
 function undo() {
   if (busy || gesture || !history().length) return;
   finishSlider(false);
-  const { settings, uploads } = history().pop();
+  const { settings, uploads, selected: previousSelection } = history().pop();
+  const restoringPlate = previousSelection && orderOf(previousSelection) < 0;
   const projects = { ...draft.projects };
   if (settings) projects[projectNo] = settings;
   else delete projects[projectNo];
   draft = { ...draft, projects, uploads: [...draft.uploads.filter(item => item.project !== currentProject().name), ...uploads] };
+  selected = previousSelection;
   persist();
   render();
+  if (restoringPlate && selected) nodes[orderOf(selected)].querySelector('.move').focus();
 }
 
 function fitStage() {
@@ -110,6 +114,8 @@ function select(id, reveal = false) {
     node.querySelector('.handle').hidden = !active;
   });
   byId('fields').disabled = index < 0;
+  deleteControl.disabled = index < 0;
+  deleteControl.setAttribute('aria-label', index < 0 ? '도판 삭제' : items[index].number + ' 도판 삭제');
   orderControl.max = items.length;
   orderControl.value = index < 0 ? '' : index + 1;
   if (index < 0) { byId('width-value').textContent = ''; return; }
@@ -186,7 +192,8 @@ function render() {
   byId('view-title').textContent = scopeControl.selectedOptions[0].textContent;
   byId('view-size').textContent = items.length + '점';
   byId('undo').disabled = !history().length;
-  byId('reset-view').disabled = !draft.projects[projectNo];
+  const settings = draft.projects[projectNo];
+  byId('reset-view').disabled = !(settings?.order?.length || Object.keys(settings?.widths || {}).length || Object.keys(settings?.positions || {}).length);
   previewURL();
   fitStage();
   select(selected);
@@ -215,6 +222,32 @@ function placement(layout = boxes, keys = ids()) {
   });
   order.sort((a, b) => positions[a].y - positions[b].y || positions[a].x - positions[b].x);
   return { positionWidth: width, positions, order };
+}
+
+function deletePlate(id) {
+  if (busy || gesture || !id) return;
+  finishSlider(true);
+  const index = orderOf(id);
+  if (index < 0) return;
+  select(id);
+  remember();
+
+  const settings = draft.projects[projectNo] || {};
+  const widths = { ...settings.widths };
+  delete widths[id];
+  const remaining = ids().filter(key => key !== id);
+  const layout = remaining.length ? placement(otherBoxes(index), remaining) : { order: [] };
+  const isUpload = draft.uploads.some(item => item.id === id);
+  const deleted = isUpload ? settings.deleted : [...new Set([...(settings.deleted || []), id])];
+  const next = { ...layout, widths };
+  if (deleted?.length) next.deleted = deleted;
+  draft = { ...draft,
+    projects: { ...draft.projects, [projectNo]: next },
+    uploads: isUpload ? draft.uploads.filter(item => item.id !== id) : draft.uploads };
+  selected = '';
+  persist();
+  render();
+  scrollArea.focus({ preventScroll: true });
 }
 function updateDragNumbers(index) {
   const box = boxes[index];
@@ -376,7 +409,13 @@ orderControl.addEventListener('change', () => {
 orderControl.addEventListener('keydown', event => { if (event.key === 'Enter') orderControl.blur(); });
 stage.addEventListener('keydown', event => {
   const node = event.target.closest('.plate-item');
-  if (busy || !node || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  if (busy || gesture || !node) return;
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault();
+    if (!event.repeat) deletePlate(node.dataset.id);
+    return;
+  }
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
   event.preventDefault();
   const id = node.dataset.id;
   const delta = ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 1;
@@ -388,13 +427,16 @@ stage.addEventListener('keydown', event => {
     nodes[orderOf(id)].querySelector('.handle').focus();
   } else setOrderAt(id, orderOf(id) + delta);
 });
+deleteControl.addEventListener('click', () => deletePlate(selected));
 byId('undo').addEventListener('click', undo);
 byId('reset-view').addEventListener('click', () => {
   if (busy || gesture || !draft.projects[projectNo]) return;
   finishSlider(true);
   remember();
   const projects = { ...draft.projects };
-  delete projects[projectNo];
+  const deleted = projects[projectNo].deleted;
+  if (deleted?.length) projects[projectNo] = { order: [], widths: {}, deleted };
+  else delete projects[projectNo];
   draft = { ...draft, projects };
   persist();
   render();
@@ -441,9 +483,8 @@ async function addImages(files, dropPoint) {
         layout.push(box);
         y = box.bottom + 12;
       }
-      selected = uploads[0].id;
       changeProject(placement(layout, keys), uploads);
-      if (!dropPoint) select(selected, true);
+      select(uploads[0].id, !dropPoint);
     }
     if (failed.length) message('추가 실패 · ' + failed.join(', '), true);
   } finally { setBusy(false); }
@@ -478,7 +519,7 @@ window.addEventListener('beforeunload', event => {
   if (busy || atRisk) { event.preventDefault(); event.returnValue = ''; }
 });
 async function start() {
-  const response = await fetch('archive.json?v=9', { cache: 'no-cache' });
+  const response = await fetch('archive.json?v=10', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Archive unavailable');
   archive = await response.json();
   const edition = await loadEdition(archive);
