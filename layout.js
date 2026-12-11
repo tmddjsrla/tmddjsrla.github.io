@@ -47,6 +47,16 @@ export function fractionFromWidth(pixels, width) {
   return Math.pow(clamp(pixels / width, 0, 1), 1 / sizeExponent(width));
 }
 
+// Reserve the whole one-line number even when its image is narrower than the text.
+export function numberWidth(number = '00.00', mediaType = '', labelHeight = 13) {
+  const em = labelHeight - 1;
+  const playMark = mediaType?.startsWith('video/') ? 1.35 : 0;
+  const [project, plate = ''] = number.split('.');
+  // The same space works on both sides of plate 100 while dragging to reorder.
+  const digits = project.length + Math.max(3, plate.length);
+  return Math.ceil(em * (digits * .58 + .34 + playMark));
+}
+
 export function plateWidth(item, width) {
   if (Number.isFinite(item.displayWidth) && item.displayWidth > 0) {
     return Math.max(1, Math.round(widthFromFraction(item.displayWidth, width)));
@@ -65,6 +75,8 @@ export function arrange(items, width, seed, labelHeight, grouped) {
   for (const [i, item] of items.entries()) {
     const rand = randomFor(seed + '/' + item.id);
     const w = plateWidth(item, width);
+    const labelWidth = numberWidth(item.number, item.mediaType, labelHeight);
+    const occupiedW = Math.min(width, Math.max(w, labelWidth));
     const h = Math.ceil(w * item.height / item.width) + labelHeight;
     const gap = Math.round(clamp(width * (.012 + rand() * .018), 12, 40));
     const previous = boxes[i - 1];
@@ -79,18 +91,18 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     const chars = [item.project, item.title, item.caption, item.detail, item.credit].filter(Boolean).join(' ').length;
     const pocketH = Math.ceil((5 + chars * 5.8 / Math.max(60, pocketW - 12)) * 14);
     const offsets = [
-      {dx:w + 11, dy:4}, {dx:-pocketW - 11, dy:4},
-      {dx:0, dy:h + 10}, {dx:w-pocketW, dy:h + 10}
+      {dx:occupiedW + 11, dy:4}, {dx:-pocketW - 11, dy:4},
+      {dx:0, dy:h + 10}, {dx:occupiedW-pocketW, dy:h + 10}
     ];
     const obstacles = [...boxes, ...pockets].filter(b => b.bottom + gap > y);
     const candidates = [y, ...new Set(obstacles.map(b => Math.ceil(b.bottom + gap)))].sort((a,b) => a-b);
-    let target = rand() * (width - w);
+    let target = rand() * (width - occupiedW);
     const previousItem = items[i - 1];
     if (previous && item.project === previousItem.project && (grouped || item.group === previousItem.group)) {
       // A sequence follows a local centre; a change of study can move across the field.
       const spread = item.group === previousItem.group ? .30 : .90;
       const previousCentre = previous.x + previous.w / 2;
-      target = clamp(previousCentre - w / 2 + (rand() - .5) * width * spread, 0, width - w);
+      target = clamp(previousCentre - w / 2 + (rand() - .5) * width * spread, 0, width - occupiedW);
     }
     let chosen;
     for (const top of candidates) {
@@ -99,7 +111,7 @@ export function arrange(items, width, seed, labelHeight, grouped) {
         const air = clearSpans(width, boxes, top+dy, pocketH, 9);
         for (const [l,r] of free) for (const [al,ar] of air) {
           const min = Math.ceil(Math.max(l, al - dx));
-          const max = Math.floor(Math.min(r - w, ar - dx - pocketW));
+          const max = Math.floor(Math.min(r - occupiedW, ar - dx - pocketW));
           if (min > max) continue;
           const x = clamp(Math.round(target), min, max);
           const cost = Math.abs(x-target) + (dy > h ? 12 : 0);
@@ -111,7 +123,7 @@ export function arrange(items, width, seed, labelHeight, grouped) {
     const {x,top,dx,dy} = chosen;
     const pocket = {x:x+dx, y:top+dy, right:x+dx+pocketW, bottom:top+dy+pocketH};
     pockets.push(pocket);
-    boxes.push({x, y:top, w, h, right:x+w, bottom:top+h, pocket});
+    boxes.push({x, y:top, w, h, labelWidth, right:x+occupiedW, bottom:top+h, pocket});
   }
   return boxes;
 }

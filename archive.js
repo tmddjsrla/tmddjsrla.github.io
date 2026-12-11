@@ -1,6 +1,6 @@
-import { placeText } from './layout.js?v=7';
-import { editorItems, layoutForView } from './edition-layout.js?v=7';
-import { applyEdition, loadEdition, loadPublishedEdition } from './edition-store.js?v=7';
+import { placeText } from './layout.js?v=8';
+import { editorItems, layoutForView } from './edition-layout.js?v=8';
+import { applyEdition, loadEdition, loadPublishedEdition } from './edition-store.js?v=8';
 
 const field = document.querySelector('#field');
 const index = document.querySelector('#index');
@@ -86,6 +86,7 @@ function makeCard(item, i) {
   img.alt = '';
   img.width = item.width;
   img.height = item.height;
+  img.style.aspectRatio = item.width + ' / ' + item.height;
   img.decoding = 'async';
   img.loading = i < 6 ? 'eager' : 'lazy';
   link.append(img, el('span', 'number', item.number));

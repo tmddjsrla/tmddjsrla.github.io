@@ -1,4 +1,4 @@
-import { publishEdition } from './edition-store.js?v=7';
+import { publishEdition } from './edition-store.js?v=8';
 
 export function initPublisher({getDraft, getBase, onSuccess, onBusy = () => {}, onStatus}) {
   const button = document.getElementById('publish-open');

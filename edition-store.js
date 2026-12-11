@@ -1,4 +1,4 @@
-import { editorItems, layoutForView } from './edition-layout.js?v=7';
+import { editorItems, layoutForView } from './edition-layout.js?v=8';
 
 export const API_BASE = 'https://kse-architecture-archive.hsagpt.chatgpt.site/api/portfolio';
 const draftKey = 'tmddjsrla/tmddjsrla.github.io:main:layout-draft-v1';
@@ -317,13 +317,11 @@ function mergeMap(base, desired, current) {
 }
 
 function positionsAt(edition, no, width) {
-  const saved = edition.projects[no];
-  if (saved?.positionWidth === width) return saved.positions;
   const scope = 'project/' + no;
   const items = editorItems(applyEdition(editingArchive, edition), scope);
   const boxes = layoutForView(items, width, scope, 13);
   return Object.fromEntries(items.map((item, i) => [item.id, {
-    x: Math.round(boxes[i].x) / width, y: Math.round(boxes[i].y) / width
+    x: boxes[i].x / width, y: boxes[i].y / width
   }]));
 }
 

@@ -1,6 +1,6 @@
-import { editorItems, layoutForView, fractionFromWidth, widthFromFraction } from './edition-layout.js?v=7';
-import { applyEdition, clearDraft, loadEdition, saveDraft, stageImage } from './edition-store.js?v=7';
-import { initPublisher } from './editor-publish.js?v=7';
+import { editorItems, layoutForView, fractionFromWidth, widthFromFraction, nearestFreeBox, resizeFreeBox, numberWidth } from './edition-layout.js?v=8';
+import { applyEdition, clearDraft, loadEdition, saveDraft, stageImage } from './edition-store.js?v=8';
+import { initPublisher } from './editor-publish.js?v=8';
 
 const byId = id => document.getElementById(id);
 const scopeControl = byId('scope');
@@ -132,6 +132,7 @@ function makePlate(item) {
   move.addEventListener('click', () => select(item.id));
   const image = new Image(item.width, item.height);
   image.alt = '';
+  image.style.aspectRatio = item.width + ' / ' + item.height;
   image.draggable = false;
   image.decoding = 'async';
   image.loading = 'lazy';
@@ -198,28 +199,30 @@ function pointOnStage(x, y) {
 }
 function bounds(item, x, y, width) {
   const w = clamp(width, 1, stageWidth());
-  const left = clamp(x, 0, stageWidth() - w);
+  const labelWidth = numberWidth(item.number, item.mediaType, labelHeight);
+  const footprint = Math.max(w, labelWidth);
+  const left = clamp(x, 0, stageWidth() - footprint);
   const h = Math.ceil(w * item.height / item.width) + labelHeight;
   const top = Math.max(0, y);
-  return { x: left, y: top, w, h, right: left + w, bottom: top + h };
+  return { x: left, y: top, w, h, labelWidth, right: left + footprint, bottom: top + h };
 }
 // A complete snapshot keeps neighbouring plates still even on the first free move.
 function placement(layout = boxes, keys = ids()) {
   const width = stageWidth();
   const positions = {}, order = [...keys];
   layout.forEach((box, i) => {
-    positions[keys[i]] = { x: Math.round(box.x) / width, y: Math.round(box.y) / width };
+    positions[keys[i]] = { x: box.x / width, y: box.y / width };
   });
   order.sort((a, b) => positions[a].y - positions[b].y || positions[a].x - positions[b].x);
   return { positionWidth: width, positions, order };
 }
 function updateDragNumbers(index) {
   const box = boxes[index];
-  const y = Math.round(box.y), x = Math.round(box.x);
+  const { y, x } = box;
   let rank = 0;
   boxes.forEach((other, i) => {
     if (i === index) return;
-    const otherY = Math.round(other.y), otherX = Math.round(other.x);
+    const { y: otherY, x: otherX } = other;
     if (otherY < y || (otherY === y && (otherX < x || (otherX === x && i < index)))) rank++;
   });
   if (rank === gesture.rank) return;
@@ -233,11 +236,18 @@ function updateDragNumbers(index) {
   });
   orderControl.value = rank + 1;
 }
-function saveWidth(id, value) {
+function otherBoxes(index) { return boxes.filter((_, i) => i !== index); }
+function resizePlate(i, desiredWidth, origin, obstacles) {
+  const ratio = items[i].height / items[i].width;
+  boxes[i] = resizeFreeBox(origin, desiredWidth, ratio, labelHeight, obstacles, stageWidth());
+  paint(i);
+  showWidth(fractionFromWidth(boxes[i].w, stageWidth()));
+}
+function saveWidth(i, initialWidth) {
+  if (boxes[i].w === initialWidth) { render(); return; }
   const previous = draft.projects[projectNo]?.widths || {};
-  const width = Math.round(clamp(value, .01, 1) * 10000) / 10000;
-  if (width !== previous[id]) changeProject({ ...placement(), widths: { ...previous, [id]: width } });
-  else render();
+  const width = fractionFromWidth(boxes[i].w, stageWidth());
+  changeProject({ ...placement(), widths: { ...previous, [items[i].id]: width } });
 }
 function setOrderAt(id, index) {
   const before = orderOf(id);
@@ -247,15 +257,13 @@ function setOrderAt(id, index) {
   order.splice(before, 1);
   order.splice(target, 0, id);
   if (draft.projects[projectNo]?.positions) {
-    // The number control moves works between existing visual slots.
-    const slots = order.map((key, i) => {
-      const source = orderOf(key);
-      return bounds(items[source], boxes[i].x, boxes[i].y, boxes[source].w);
-    });
-    for (let i = 1; i < slots.length; i++) {
-      const left = slots[i - 1], right = slots[i];
-      if (right.y < left.y || (right.y === left.y && right.x < left.x)) right.y = left.y + 1;
-    }
+    // Work sizes travel with the works. Recheck the footprints at their new slots.
+    const width = stageWidth();
+    const reordered = order.map((key, i) => ({
+      ...items[orderOf(key)], number: plateNumber(i),
+      position: { x: boxes[i].x / width, y: boxes[i].y / width }
+    }));
+    const slots = layoutForView(reordered, width, scope(), labelHeight);
     changeProject(placement(slots, order));
   } else changeProject({ order });
   select(id, true);
@@ -272,7 +280,7 @@ stage.addEventListener('pointerdown', event => {
   select(items[i].id);
   node.querySelector('.move').focus({ preventScroll: true });
   const point = pointOnStage(event.clientX, event.clientY);
-  gesture = { id: event.pointerId, i, resize: !!event.target.closest('.handle'), before: boxes[i],
+  gesture = { id: event.pointerId, i, resize: !!event.target.closest('.handle'), before: boxes[i], obstacles: otherBoxes(i),
     rank: i, point, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
   // A stable capture target keeps the gesture alive when the cursor leaves a small drawing or its handle.
   stage.setPointerCapture(event.pointerId);
@@ -285,11 +293,10 @@ function dragToPointer() {
     const ratio = items[i].height / items[i].width;
     const amount = (dx + dy * ratio) / (1 + ratio * ratio);
     const width = clamp(before.w + amount, widthFromFraction(.01, stageWidth()), stageWidth());
-    boxes[i] = bounds(items[i], before.x, before.y, width);
-    showWidth(fractionFromWidth(width, stageWidth()));
-    paint(i);
+    resizePlate(i, width, before, gesture.obstacles);
   } else {
-    const box = bounds(items[i], before.x + dx, before.y + dy, before.w);
+    const wanted = bounds(items[i], before.x + dx, before.y + dy, before.w);
+    const box = nearestFreeBox(wanted, gesture.obstacles, stageWidth(), boxes[i]);
     boxes[i] = box;
     nodes[i].style.transform = `translate3d(${box.x - before.x}px,${box.y - before.y}px,0)`;
     updateDragNumbers(i);
@@ -323,7 +330,7 @@ function move(event) {
 }
 function finish(commit) {
   if (!gesture) return;
-  const { id, i, resize, moved } = gesture;
+  const { id, i, resize, moved, before } = gesture;
   cancelAnimationFrame(dragFrame);
   dragFrame = 0;
   if (moved && commit) dragToPointer();
@@ -333,8 +340,9 @@ function finish(commit) {
   nodes[i].style.transform = '';
   if (!moved) return;
   if (!commit) { render(); return; }
-  if (resize) saveWidth(items[i].id, fractionFromWidth(boxes[i].w, stageWidth()));
-  else changeProject(placement());
+  if (resize) saveWidth(i, before.w);
+  else if (boxes[i].x !== before.x || boxes[i].y !== before.y) changeProject(placement());
+  else render();
 }
 scrollArea.addEventListener('scroll', requestDragFrame, {passive: true});
 stage.addEventListener('pointermove', move);
@@ -347,17 +355,15 @@ window.addEventListener('blur', () => finish(false));
 slider.addEventListener('input', () => {
   if (!selected || busy || gesture) return;
   const i = orderOf(selected);
-  sliderEdit = { id: selected, fraction: slider.valueAsNumber / 100 };
-  boxes[i] = bounds(items[i], boxes[i].x, boxes[i].y, widthFromFraction(sliderEdit.fraction, stageWidth()));
-  paint(i);
-  showWidth(sliderEdit.fraction);
+  sliderEdit ??= { id: selected, before: boxes[i], obstacles: otherBoxes(i) };
+  resizePlate(i, widthFromFraction(slider.valueAsNumber / 100, stageWidth()), sliderEdit.before, sliderEdit.obstacles);
   fitStage();
 });
 function finishSlider(commit) {
   if (!sliderEdit) return;
-  const { id, fraction } = sliderEdit;
+  const { id, before } = sliderEdit;
   sliderEdit = null;
-  if (commit) saveWidth(id, fraction);
+  if (commit) saveWidth(orderOf(id), before.w);
   else render();
 }
 slider.addEventListener('change', () => finishSlider(true));
@@ -375,8 +381,10 @@ stage.addEventListener('keydown', event => {
   const id = node.dataset.id;
   const delta = ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 1;
   if (event.target.classList.contains('handle')) {
-    const fraction = fractionFromWidth(boxes[orderOf(id)].w, stageWidth());
-    saveWidth(id, fraction + delta * .01);
+    const i = orderOf(id), before = boxes[i];
+    const fraction = clamp(fractionFromWidth(before.w, stageWidth()) + delta * .01, .01, 1);
+    resizePlate(i, widthFromFraction(fraction, stageWidth()), before, otherBoxes(i));
+    saveWidth(i, before.w);
     nodes[orderOf(id)].querySelector('.handle').focus();
   } else setOrderAt(id, orderOf(id) + delta);
 });
@@ -424,9 +432,11 @@ async function addImages(files, dropPoint) {
       const keys = ids(), layout = [...boxes];
       const start = dropPoint || { x: width * .05, y: boxes.length ? Math.max(...boxes.map(b => b.bottom)) + 18 : 12 };
       let y = start.y;
-      for (const item of uploads) {
+      for (const [index, item] of uploads.entries()) {
         const [size] = layoutForView([item], width, scope(), labelHeight);
-        const box = bounds(item, start.x, y, size.w);
+        const mediaType = /\.(mp4|webm)$/i.test(item.src) ? 'video/' : '';
+        const target = bounds({ ...item, number: plateNumber(keys.length), mediaType }, start.x, y, size.w);
+        const box = nearestFreeBox(target, layout, width, target, index ? layout.at(-1) : null);
         keys.push(item.id);
         layout.push(box);
         y = box.bottom + 12;

@@ -53,8 +53,8 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .plate-item button { font: inherit; text-align: left; background: transparent; border: 0; padding: 0; display: block; }
 .plate-item .move { width: 100%; cursor: grab; touch-action: none; }
 .plate-item .move:active, .plate-item.dragging .move { cursor: grabbing; }
-.plate-item img { pointer-events: none; display: block; width: 100%; height: auto; }
-.plate-code { display: block; margin-top: 1px; font: 12px/12px Arial, sans-serif; letter-spacing: -.025em; }
+.plate-item img { pointer-events: none; display: block; width: 100%; height: auto; object-fit: contain; }
+.plate-code { display: block; margin-top: 1px; white-space: nowrap; font: 12px/12px Arial, sans-serif; letter-spacing: -.025em; }
 .plate-item.is-selected { z-index: 1; }
 .plate-item.is-selected .move { outline: var(--stroke, 1px) solid var(--active); }
 .plate-item.is-selected .plate-code { color: var(--active); }

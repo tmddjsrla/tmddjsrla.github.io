@@ -39,10 +39,10 @@ main { margin: 0 var(--edge); }
 #field { position: relative; isolation: isolate; overflow-anchor: none; }
 #status { font-size: 1.125rem; margin-top: 20px; }
 .plate { position: absolute; display: block; line-height: 0; }
-.plate img { display: block; width: 100%; height: auto; }
+.plate img { display: block; width: 100%; height: auto; object-fit: contain; }
 .plate-video { position: absolute; height: auto; z-index: 1; background: #000; }
 .plate.has-video .number::after { content: ' ▷'; }
-.plate .number { display: block; width: fit-content; margin-top: 1px; font-size: .75rem; line-height: 1; letter-spacing: -.025em; font-variant-numeric: tabular-nums; color: #575757; }
+.plate .number { display: block; width: fit-content; white-space: nowrap; margin-top: 1px; font-size: .75rem; line-height: 1; letter-spacing: -.025em; font-variant-numeric: tabular-nums; color: #575757; }
 .plate:hover .number, .plate[aria-expanded="true"] .number { color: #171717; text-decoration: underline; text-underline-offset: 1px; }
 .note { position: absolute; inset: 0; pointer-events: none; z-index: 1; font-size: .703125rem; line-height: 1.15; }
 .note p, .note h2 { margin: 0; font: inherit; }
