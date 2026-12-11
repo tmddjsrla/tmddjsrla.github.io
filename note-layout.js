@@ -34,8 +34,9 @@ function reserve(spaces, box, minWidth) {
 // A cropped preview, a hover or a selection never participates in this layout.
 function wrap(parts, width, measure) {
   const lines = [];
-  let y = 0, w = 0;
+  let y = 0;
   for (const [pi, part] of parts.entries()) {
+    const first = lines.length;
     const words = part.text.trim().split(/\s+/);
     if (!words[0]) continue;
     y += part.space || 0;
@@ -43,7 +44,6 @@ function wrap(parts, width, measure) {
     const pixels = str => Math.ceil(measure(part, str)) + 1;
     function emit() {
       lines.push({pi, text:line, y, right:used, bottom:y+part.leading});
-      w = Math.max(w, used);
       y += part.leading;
       line = '';
       used = 0;
@@ -64,8 +64,20 @@ function wrap(parts, width, measure) {
       }
     }
     if (line) emit();
+    if (part.maxLines && lines.length - first > part.maxLines) {
+      lines.length = first + part.maxLines;
+      const last = lines.at(-1);
+      let text = last.text;
+      while (text && pixels(text + '…') > width) {
+        const space = text.lastIndexOf(' ');
+        text = space < 0 ? Array.from(text).slice(0, -1).join('') : text.slice(0, space);
+      }
+      last.text = text + '…';
+      last.right = pixels(last.text);
+      y = last.bottom;
+    }
   }
-  return {lines, w, h:y};
+  return {lines, w:lines.reduce((widest, line) => Math.max(widest, line.right), 0), h:y};
 }
 
 // Usable text width, in CSS pixels. The caller can reserve this height beside

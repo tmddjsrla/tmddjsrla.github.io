@@ -519,7 +519,7 @@ window.addEventListener('beforeunload', event => {
   if (busy || atRisk) { event.preventDefault(); event.returnValue = ''; }
 });
 async function start() {
-  const response = await fetch('archive.json?v=10', { cache: 'no-cache' });
+  const response = await fetch('archive.json?v=16', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Archive unavailable');
   archive = await response.json();
   const edition = await loadEdition(archive);

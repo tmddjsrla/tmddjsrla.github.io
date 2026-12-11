@@ -1,4 +1,4 @@
-import { createFieldNotes } from './archive-notes.js?v=15';
+import { createFieldNotes } from './archive-notes.js?v=16';
 import { createPlateZoom } from './plate-zoom.js?v=12';
 import { editorItems, galleryLayout } from './edition-layout.js?v=15';
 import { applyEdition, draftKey, loadEdition, loadPublishedEdition, platePreview, publishedKey } from './edition-store.js?v=10';
@@ -37,6 +37,7 @@ const preview = new URLSearchParams(location.search).get('preview') === '1';
 let visit = String(Math.random());
 let rawArchive, archive, itemByKey, byProject, mixed, edition;
 let page, visible = [], cards = [], boxes = [], selected = -1, fieldHeight = 0;
+let fieldOrigin = 0;
 let measurePocket;
 let player;
 const positions = new Map();
@@ -134,6 +135,8 @@ function layout() {
   }
   if (!width) return;
   const label = cards[0].lastElementChild;
+  const compact = matchMedia('(max-width: 650px), (max-width: 950px) and (max-height: 530px)').matches;
+  notes.limitCopyLines(page === 'images' && compact ? 4 : 0);
   const labelHeight = Math.ceil(label.offsetHeight + parseFloat(getComputedStyle(label).marginTop));
   boxes = galleryLayout(visible, width, page, labelHeight, page === 'images' ? visit : page, innerHeight, measurePocket);
   boxes.forEach((box,i) => {
@@ -147,6 +150,7 @@ function layout() {
   });
   fieldHeight = Math.max(...boxes.map(b => b.bottom)) + 38;
   notes.layout(boxes, fieldHeight, labelHeight, selected);
+  fieldOrigin = field.getBoundingClientRect().top + scrollY;
   if (player) positionPlayer();
 }
 
@@ -276,9 +280,23 @@ function checkViewport() {
     // A phone browser's address bar can expand and collapse repeatedly during a scroll.
     const heightChanged = Math.abs(height-lastHeight) > Math.max(95, lastHeight * .18);
     if (width !== lastWidth || heightChanged) {
+      const note = selected >= 0 && !zoom.isOpen && document.getElementById('annotation');
+      let anchor;
+      if (note && lastHeight) {
+        const oldTop = fieldOrigin + note.offsetTop - scrollY;
+        const start = Math.max(0, oldTop), end = Math.min(lastHeight, oldTop + note.offsetHeight);
+        if (start < end) {
+          const middle = (start + end) / 2;
+          anchor = {inNote:(middle - oldTop) / note.offsetHeight, onScreen:middle / lastHeight};
+        }
+      }
       lastWidth = width;
       lastHeight = height;
       if (page) layout();
+      if (anchor) {
+        const rect = note.getBoundingClientRect();
+        window.scrollBy({top:rect.top + anchor.inNote * rect.height - height * anchor.onScreen, behavior:'instant'});
+      }
     }
   });
 }
@@ -286,7 +304,7 @@ new ResizeObserver(checkViewport).observe(field);
 window.addEventListener('resize', checkViewport);
 
 try {
-  const response = await fetch('archive.json?v=10', { cache: 'no-cache' });
+  const response = await fetch('archive.json?v=16', { cache: 'no-cache' });
   if (!response.ok) throw Error();
   rawArchive = await response.json();
   installEdition(await readEdition());

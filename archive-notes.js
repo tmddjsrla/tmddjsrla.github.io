@@ -1,4 +1,4 @@
-import { measureNoteHeight, planFieldNotes } from './note-layout.js?v=12';
+import { measureNoteHeight, planFieldNotes } from './note-layout.js?v=16';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
@@ -59,7 +59,7 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
       fragment.append(cards[i],node);
       cards[i].setAttribute('aria-details',node.id);
       byItem.set(item, parts);
-      return {item, node, parts};
+      return {item, node, parts, copy:parts.find(part => part.node.className === 'note-copy')};
     });
     field.replaceChildren(fragment);
     for (const entry of entries) for (const part of entry.parts) {
@@ -86,7 +86,7 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
       const inset = Math.min((entry.plan.bottom - entry.top) / 2, height * .32);
       const fromTop = (top + entry.plan.bottom - inset) / height;
       const fromBottom = 1 - (top + entry.top + inset) / height;
-      const t = clamp((Math.min(fromTop, fromBottom) - .26) / .18, 0, 1);
+      const t = clamp((Math.min(fromTop, fromBottom) - .16) / .22, 0, 1);
       const ink = (t * t * (3 - 2 * t)).toFixed(3);
       if (entry.ink !== ink) {
         entry.node.style.setProperty('--visibility',ink);
@@ -200,5 +200,8 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
     const node = e.target.closest('.plate-note');
     if (node) activate(Number(node.dataset.index),e);
   });
-  return {prepare, layout, pin, clearHover:() => hover(-1)};
+  function limitCopyLines(maxLines) {
+    for (const entry of entries) if (entry.copy) entry.copy.maxLines = maxLines;
+  }
+  return {prepare, layout, pin, limitCopyLines, clearHover:() => hover(-1)};
 }
