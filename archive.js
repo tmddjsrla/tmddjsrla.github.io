@@ -225,6 +225,8 @@ function render(next, force = false) {
   if (page) positions.set(page, window.scrollY);
   clearSelection(false);
   page = next;
+  indexToggle.textContent = project?.name || 'index';
+  indexToggle.setAttribute('aria-label', project ? project.name + ', project index' : 'index');
   visible = project ? editorItems(archive, next) : mixed;
   cards = visible.map(makeCard);
   measurePocket = notes.prepare(visible, cards, byProject);
