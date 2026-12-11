@@ -143,19 +143,19 @@ export function arrange(items, width, seed, labelHeight, grouped, measureNoteHei
 }
 
 export function mobilePlateWidth(item, width, profile) {
-  const original = plateWidth(item, width);
+  const authored = plateWidth(item, width);
   const aspect = item.width / item.height;
-  const shrink = clamp(.30 - .055 * Math.log2(aspect), .17, .39);
-  const preferred = original * (1 - shrink * profile.strength);
-  const heightLimit = profile.height * .37 * aspect;
-  const fit = original + (Math.min(original, heightLimit) - original) * profile.strength;
-  return Math.max(1, Math.round(Math.min(preferred, fit)));
+  // Keep the authored size hierarchy, with a little extra width for
+  // landscapes and a separate height limit for long, narrow drawings.
+  const aspectScale = clamp(1 + .08 * Math.log2(aspect), .88, 1.18);
+  const mobileWidth = Math.min(authored * aspectScale, width * .90, profile.height * .54 * aspect);
+  return Math.max(1, Math.round(authored + (mobileWidth - authored) * profile.strength));
 }
 
 // Move a plate and its annotation as one piece. Separate works that share a
 // horizontal lane while allowing works in different lanes to sit side by side.
 export function spaceGallery(boxes, items, width, height, grouped) {
-  const horizontalGap = clamp(width * .012, 4, 9);
+  const horizontalGap = clamp(width * .012, 6, 9);
   const baseGap = clamp(Math.min(width, height) * .089, 28, 72);
   const occupied = [];
   let previousTop = 0;

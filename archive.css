@@ -12,12 +12,12 @@ a, button, summary { color: inherit; font: inherit; }
 a { text-decoration: none; }
 button { background: transparent; border: 0; padding: 0; cursor: pointer; }
 a:focus-visible, button:focus-visible, summary:focus-visible { outline: 1px dotted currentColor; outline-offset: 3px; }
-header { position: relative; z-index: 2; margin: 0 var(--edge); padding: 9px 0 0; min-height: 34px; font-size: 1.03125rem; line-height: 1.2; }
+header { position: sticky; top: 0; z-index: 2; margin: 0 var(--edge); padding: 9px 0 0; min-height: 34px; font-size: 1.03125rem; line-height: 1.2; pointer-events: none; }
 h1, p, nav { margin: 0; }
 h1 { font-size: inherit; font-weight: 400; }
 #signature, #index-toggle { display: inline-block; padding: 5px 0 6px; }
-#signature { letter-spacing: -.025em; }
-.project-intro { max-width: 100%; }
+#signature { letter-spacing: -.025em; background: white; pointer-events: auto; }
+.project-intro { margin: 0 var(--edge); font-size: 1.03125rem; line-height: 1.2; }
 .project-intro:has(#project-description:not([hidden])) { padding: 2px 0 8px; }
 #project-description { max-width: 62ch; font-size: .703125rem; line-height: 1.35; margin-top: 4px; }
 #project-description p + p { margin-top: .55em; }
@@ -26,6 +26,7 @@ h1 { font-size: inherit; font-weight: 400; }
 #index-toggle { background: white; }
 #index-menu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s cubic-bezier(.22,.72,.22,1); }
 .menu-inner { min-height: 0; overflow: hidden; }
+.is-open .menu-inner { max-height: calc(100dvh - 46px - env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior-y: contain; }
 #index-menu a { opacity: 0; transform: translateY(-5px); transition: opacity .13s ease, transform .20s ease; background: white; }
 #index.is-open #index-menu { grid-template-rows: 1fr; }
 #index.is-open #index-menu a { opacity: 1; transform: translateY(0); transition-duration: .23s, .32s; transition-delay: calc(var(--row, 11) * 12ms); }

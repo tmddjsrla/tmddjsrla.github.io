@@ -86,7 +86,7 @@ export function createFieldNotes(field, {activate, openProject, fullSize}) {
       const inset = Math.min((entry.plan.bottom - entry.top) / 2, height * .32);
       const fromTop = (top + entry.plan.bottom - inset) / height;
       const fromBottom = 1 - (top + entry.top + inset) / height;
-      const t = clamp((Math.min(fromTop, fromBottom) - .28) / .16, 0, 1);
+      const t = clamp((Math.min(fromTop, fromBottom) - .26) / .18, 0, 1);
       const ink = (t * t * (3 - 2 * t)).toFixed(3);
       if (entry.ink !== ink) {
         entry.node.style.setProperty('--visibility',ink);

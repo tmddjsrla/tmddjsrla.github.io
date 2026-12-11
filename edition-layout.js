@@ -1,5 +1,5 @@
-import { arrange, arrangeMobileGallery, mobilePlateWidth, numberWidth, plateWidth, reserveProjectNotes, spaceGallery } from './layout.js?v=14';
-export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=14';
+import { arrange, arrangeMobileGallery, mobilePlateWidth, numberWidth, plateWidth, reserveProjectNotes, spaceGallery } from './layout.js?v=15';
+export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=15';
 
 // Project pages follow the saved sequence. Each visit to all uses its own seed.
 export function editorItems(archive, scope, seed = scope) {
