@@ -172,6 +172,119 @@ function mobileTargets(seed) {
   };
 }
 
+function placeReadingPair(width, occupied, target, y, used, h, noteW, noteH, gap, edge, tall = false) {
+  const align = Math.round((h - noteH) * .5);
+  const offsets = tall ? [[used + gap, align], [-noteW - gap, align]] : [
+    [used + gap, 0], [-noteW - gap, 0],
+    [used + gap, align], [-noteW - gap, align],
+    [0, h + gap], [used - noteW, h + gap], [Math.round((used-noteW)/2), h + gap]
+  ];
+  // Both the image and the reading area must remain free on a small
+  // screen. Try the requested lateral position farther down if the first
+  // available row would repeatedly force the work against the same edge.
+  const near = occupied.filter(b => b.bottom + gap > y + Math.min(0, align));
+  const after = near.map(b => Math.ceil(b.bottom + gap - (tall ? Math.min(0, align) : 0)));
+  const tops = [...new Set([y, ...after.filter(top=>top>y)])].sort((a,b) => a-b);
+  let chosen;
+  for (const top of tops) {
+    const descent = (top - y) * .65;
+    if (chosen && descent > chosen.cost) break;
+    const free = clearSpans(width, near, top, h, gap);
+    const alongside = clearSpans(width, near, top, noteH, gap);
+    const centred = clearSpans(width, near, top + align, noteH, gap);
+    const below = clearSpans(width, near, top + h + gap, noteH, gap);
+    for (const [dx,dy] of offsets) {
+      if (top + dy < 0) continue;
+      const air = dy === 0 ? alongside : dy === align ? centred : below;
+      for (const [l,r] of free) for (const [al,ar] of air) {
+        const min = Math.ceil(Math.max(edge, l, edge - dx, al - dx));
+        const max = Math.floor(Math.min(width-edge-used, r-used, width-edge-dx-noteW, ar-dx-noteW));
+        if (min > max) continue;
+        const x = clamp(target, min, max);
+        const cost = descent + Math.abs(x-target) * 1.7 + (dy > h ? 8 : 0);
+        if (!chosen || cost < chosen.cost) chosen = {x, top, dx, dy, cost};
+      }
+    }
+  }
+  if (!chosen) {
+    // A full-width plate may leave no side interval. Below all current
+    // content even a wide plate can share its x range with a note below it.
+    const top = Math.ceil(occupied.reduce((end, b) => Math.max(end, b.bottom+gap), y));
+    const x = clamp(target, edge, Math.max(edge, width-edge-used));
+    chosen = {x, top, dx:clamp(x, edge, Math.max(edge, width-edge-noteW))-x, dy:h+gap};
+  }
+  const {x,top,dx,dy} = chosen;
+  const px = Math.ceil(x+dx), py = Math.ceil(top+dy);
+  return {x, top, pocket:{x:px, y:py, right:px+noteW, bottom:py+noteH}};
+}
+
+// First try to fit the note around the saved plate, with its actual type
+// measurements. The nearest free column can start at an obstruction's edge,
+// not necessarily on the baseline of the image.
+function fixedPocket(width, box, obstacles, shapes, tall, viewportHeight) {
+  const gap = 7, reach = clamp(width * .07, 18, 48);
+  let best;
+  for (const {w,h} of shapes) {
+    const middle = box.y + box.h / 2 - Math.min(h / 2, viewportHeight * .19);
+    const ideal = tall ? middle : box.y;
+    const tops = new Set([ideal, middle, box.y, box.bottom-h, box.bottom+gap, box.y-h-gap]);
+    const nearby = obstacles.filter(b => b.y <= box.bottom + reach + h && b.bottom >= box.y - reach - h);
+    for (const b of nearby) {
+      tops.add(b.bottom + gap);
+      tops.add(b.y - gap - h);
+    }
+    for (const top of tops) {
+      const y = Math.ceil(top);
+      if (y < 0 || (tall && Math.abs(y-ideal) > viewportHeight * .18)) continue;
+      const dy = Math.max(0, y-box.bottom, box.y-y-h);
+      if (dy > reach) continue;
+      for (const [left,right] of clearSpans(width, nearby, y, h, gap)) {
+        const l = Math.ceil(left), r = Math.floor(right)-w;
+        if (l > r) continue;
+        const x = clamp(Math.round(box.x), l, r);
+        const distance = Math.hypot(Math.max(0, x-box.right, box.x-x-w), dy);
+        if (distance > reach) continue;
+        const score = distance + Math.abs(y-ideal)*.23 + Math.abs(x-box.x)*.04 + h*.17;
+        if (!best || score < best.score) best = {x, y, right:x+w, bottom:y+h, score};
+      }
+    }
+  }
+  return best;
+}
+
+export function reserveProjectNotes(items, targets, width, profile) {
+  const arranged = [], occupied = [];
+  for (const [i, target] of targets.entries()) {
+    const used = Math.min(width, Math.max(target.w, target.labelWidth || 0));
+    const noteW = Math.min(width, Math.round(clamp(width*.45, 124, 246)));
+    const widths = [...new Set([noteW, Math.max(Math.min(width, 92), Math.round(noteW * .76))])];
+    const shapes = widths.map(w => ({w, h:Math.ceil(profile.measureNoteHeight(items[i], Math.max(1,w-2)))}));
+    const tall = target.h > profile.height*.68 && target.h > target.w*1.8 && used+7+shapes.at(-1).w <= width;
+    const previous = arranged.at(-1);
+    const inOrder = !previous || target.y > previous.y || (target.y === previous.y && target.x >= previous.x);
+    let box;
+    if (inOrder && !occupied.some(b => target.x < b.right+5 && target.right+5 > b.x &&
+        target.y < b.bottom+5 && target.bottom+5 > b.y)) {
+      // Protect the next authored positions before considering a space that
+      // would require moving a later plate.
+      const fixed = [...occupied, target];
+      const pocket = fixedPocket(width, target, fixed.concat(targets.slice(i+1)), shapes, tall, profile.height) ||
+        fixedPocket(width, target, fixed, shapes, tall, profile.height);
+      if (pocket) box = {...target, pocket};
+    }
+    if (!box) {
+      const y = Math.max(target.y, previous ? previous.y+1 : 0);
+      const shape = tall ? shapes.find(s => used+7+s.w <= width) : shapes[0];
+      const {x, top, pocket} = placeReadingPair(width, occupied, target.x, y, used, target.h,
+        shape.w, shape.h, 7, 0, tall);
+      box = {...target, x, y:top, right:x+used, bottom:top+target.h, pocket};
+    }
+    arranged.push(box);
+    occupied.push(box, box.pocket);
+  }
+  return arranged;
+}
+
 export function arrangeMobileGallery(items, width, seed, labelHeight, grouped, profile) {
   const boxes = [], occupied = [];
   const targetFor = mobileTargets(seed);
@@ -206,40 +319,7 @@ export function arrangeMobileGallery(items, width, seed, labelHeight, grouped, p
     const previous = boxes.at(-1);
     const y = previous ? Math.round(previous.y + rhythm) :
       Math.round(Math.min(width, 490) * ((grouped ? .035 : .12) + rand() * .11));
-    const align = Math.round((h - noteH) * .5);
-    const offsets = [
-      [used + gap, 0], [-noteW - gap, 0],
-      [used + gap, align], [-noteW - gap, align],
-      [0, h + gap], [used - noteW, h + gap], [Math.round((used-noteW)/2), h + gap]
-    ];
-    // Both the image and the reading area must remain free on a small
-    // screen. Try the requested lateral position farther down if the first
-    // available row would repeatedly force the work against the same edge.
-    const near = occupied.filter(b => b.bottom + gap > y + Math.min(0, align));
-    const tops = [...new Set([y, ...near.map(b => Math.ceil(b.bottom + gap)).filter(top=>top>y)])].sort((a,b) => a-b);
-    let chosen;
-    for (const top of tops) {
-      const descent = (top - y) * .65;
-      if (chosen && descent > chosen.cost) break;
-      const free = clearSpans(width, near, top, h, gap);
-      const alongside = clearSpans(width, near, top, noteH, gap);
-      const centred = clearSpans(width, near, top + align, noteH, gap);
-      const below = clearSpans(width, near, top + h + gap, noteH, gap);
-      for (const [dx,dy] of offsets) {
-        if (top + dy < 0) continue;
-        const air = dy === 0 ? alongside : dy === align ? centred : below;
-        for (const [l,r] of free) for (const [al,ar] of air) {
-          const min = Math.ceil(Math.max(edge, l, edge - dx, al - dx));
-          const max = Math.floor(Math.min(width-edge-used, r-used, width-edge-dx-noteW, ar-dx-noteW));
-          if (min > max) continue;
-          const x = clamp(Math.round(target), min, max);
-          const cost = descent + Math.abs(x-target) * 1.7 + (dy > h ? 8 : 0);
-          if (!chosen || cost < chosen.cost) chosen = {x, top, dx, dy, cost};
-        }
-      }
-    }
-    const {x,top,dx,dy} = chosen;
-    const pocket = {x:x+dx, y:top+dy, right:x+dx+noteW, bottom:top+dy+noteH};
+    const {x, top, pocket} = placeReadingPair(width, occupied, Math.round(target), y, used, h, noteW, noteH, gap, edge);
     const box = {x, y:top, w, h, labelWidth, right:x+used, bottom:top+h, pocket};
     boxes.push(box);
     occupied.push(box, pocket);

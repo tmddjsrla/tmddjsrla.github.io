@@ -1,6 +1,6 @@
 import { createFieldNotes } from './archive-notes.js?v=12';
 import { createPlateZoom } from './plate-zoom.js?v=12';
-import { editorItems, galleryLayout } from './edition-layout.js?v=12';
+import { editorItems, galleryLayout } from './edition-layout.js?v=13';
 import { applyEdition, draftKey, loadEdition, loadPublishedEdition, platePreview, publishedKey } from './edition-store.js?v=10';
 
 const field = document.querySelector('#field');
