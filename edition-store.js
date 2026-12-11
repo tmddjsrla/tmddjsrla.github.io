@@ -1,9 +1,10 @@
-import { editorItems, layoutForView } from './edition-layout.js?v=8';
+import { editorItems, layoutForView } from './edition-layout.js?v=9';
 
 export const API_BASE = 'https://kse-architecture-archive.hsagpt.chatgpt.site/api/portfolio';
-const draftKey = 'tmddjsrla/tmddjsrla.github.io:main:layout-draft-v1';
-const publishedKey = 'portfolio:published-v2';
-const publishedCache = 'portfolio:last-published-edition';
+const editionNamespace = 'portfolio:curated-2026-12';
+export const draftKey = editionNamespace + ':draft';
+export const publishedKey = editionNamespace + ':published';
+const publishedCache = editionNamespace + ':cached-edition';
 const uploadDirectory = 'media/uploads/';
 const localImages = new Map();
 const uploadId = /^upload-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -52,7 +53,7 @@ function editionFrom(value, archive) {
 function openDatabase() {
   if (!database) {
     database = new Promise((resolve, reject) => {
-      const request = indexedDB.open('portfolio-draft-images', 1);
+    const request = indexedDB.open(editionNamespace + ':draft-files', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('images', {keyPath: 'id'});
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -234,11 +235,17 @@ export function applyEdition(archive, edition) {
       const item = group.get(id);
       if (!item) continue;
       items.push({ ...item, number: project.no + '.' + String(++index).padStart(2, '0'),
-        displayWidth: settings?.widths?.[id], position: settings?.positions?.[id],
+        displayWidth: settings?.widths?.[id] ?? item.displayWidth, position: settings?.positions?.[id],
         positionWidth: settings?.positionWidth });
     }
   }
   return { ...archive, items };
+}
+
+// Uploaded GIFs have a still poster, while the curated GIFs can have a lighter animated preview.
+export function platePreview(item) {
+  if (item.mediaType === 'image/gif' && !item.animatedThumb) return item.src;
+  return item.thumb || item.src;
 }
 
 export function clearDraft() {

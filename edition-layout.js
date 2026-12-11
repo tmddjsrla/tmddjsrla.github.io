@@ -1,5 +1,5 @@
-import { arrange, numberWidth, plateWidth } from './layout.js?v=8';
-export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=8';
+import { arrange, numberWidth, plateWidth } from './layout.js?v=9';
+export { widthFromFraction, fractionFromWidth, numberWidth } from './layout.js?v=9';
 
 // Project pages follow the saved sequence. Each visit to all uses its own seed.
 export function editorItems(archive, scope, seed = scope) {

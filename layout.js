@@ -104,6 +104,11 @@ export function arrange(items, width, seed, labelHeight, grouped) {
       const previousCentre = previous.x + previous.w / 2;
       target = clamp(previousCentre - w / 2 + (rand() - .5) * width * spread, 0, width - occupiedW);
     }
+    if (grouped && Number.isFinite(item.anchor)) {
+      // A group's anchor gives related studies a common part of the spread.
+      const guide = clamp(item.anchor, 0, 1) * (width - occupiedW);
+      target = previousItem?.group === item.group ? guide * .63 + target * .37 : guide;
+    }
     let chosen;
     for (const top of candidates) {
       const free = clearSpans(width, obstacles, top, h, gap);

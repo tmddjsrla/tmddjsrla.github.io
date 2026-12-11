@@ -1,6 +1,6 @@
-import { editorItems, layoutForView, fractionFromWidth, widthFromFraction, nearestFreeBox, resizeFreeBox, numberWidth } from './edition-layout.js?v=8';
-import { applyEdition, clearDraft, loadEdition, saveDraft, stageImage } from './edition-store.js?v=8';
-import { initPublisher } from './editor-publish.js?v=8';
+import { editorItems, layoutForView, fractionFromWidth, widthFromFraction, nearestFreeBox, resizeFreeBox, numberWidth } from './edition-layout.js?v=9';
+import { applyEdition, clearDraft, loadEdition, platePreview, saveDraft, stageImage } from './edition-store.js?v=9';
+import { initPublisher } from './editor-publish.js?v=9';
 
 const byId = id => document.getElementById(id);
 const scopeControl = byId('scope');
@@ -136,7 +136,7 @@ function makePlate(item) {
   image.draggable = false;
   image.decoding = 'async';
   image.loading = 'lazy';
-  image.src = item.mediaType === 'image/gif' ? item.src : (item.thumb || item.src);
+  image.src = platePreview(item);
   const code = document.createElement('span');
   code.className = 'plate-code';
   code.textContent = item.number;
@@ -165,7 +165,7 @@ function render() {
     const existing = previousNodes.get(item.id);
     if (!existing) return makePlate(item);
     previousNodes.delete(item.id);
-    const src = item.mediaType === 'image/gif' ? item.src : (item.thumb || item.src);
+    const src = platePreview(item);
     const image = existing.querySelector('img');
     if (image.getAttribute('src') !== src) image.src = src;
     existing.querySelector('.plate-code').textContent = item.number;
@@ -478,7 +478,7 @@ window.addEventListener('beforeunload', event => {
   if (busy || atRisk) { event.preventDefault(); event.returnValue = ''; }
 });
 async function start() {
-  const response = await fetch('archive.json', { cache: 'no-cache' });
+  const response = await fetch('archive.json?v=9', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Archive unavailable');
   archive = await response.json();
   const edition = await loadEdition(archive);

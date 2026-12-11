@@ -1,6 +1,6 @@
-import { placeText } from './layout.js?v=8';
-import { editorItems, layoutForView } from './edition-layout.js?v=8';
-import { applyEdition, loadEdition, loadPublishedEdition } from './edition-store.js?v=8';
+import { placeText } from './layout.js?v=9';
+import { editorItems, layoutForView } from './edition-layout.js?v=9';
+import { applyEdition, draftKey, loadEdition, loadPublishedEdition, platePreview, publishedKey } from './edition-store.js?v=9';
 
 const field = document.querySelector('#field');
 const index = document.querySelector('#index');
@@ -120,8 +120,8 @@ function layout() {
     link.style.left = box.x + 'px';
     link.style.top = box.y + 'px';
     link.style.width = box.w + 'px';
-    const full = item.mediaType === 'image/gif' || box.w * (window.devicePixelRatio || 1) > item.thumbWidth || i === selected;
-    const file = full && !link.classList.contains('has-video') ? item.src : (item.thumb || item.src);
+    const full = i === selected || (item.mediaType !== 'image/gif' && box.w * (window.devicePixelRatio || 1) > item.thumbWidth);
+    const file = full && !link.classList.contains('has-video') ? item.src : platePreview(item);
     if (img.getAttribute('src') !== file) img.src = file;
   });
   fieldHeight = Math.max(...boxes.map(b => b.bottom)) + 38;
@@ -161,11 +161,10 @@ function annotate() {
     content.push({node, text, font:css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily,
       leading:Math.ceil(parseFloat(css.fontSize) * 1.17), space});
   }
-  add('a','note-meta',project.name + ' · ' + project.year,0,'#project/' + project.no);
+  add('a','note-meta',[project.name, project.year].filter(Boolean).join(' · '),0,'#project/' + project.no);
   add('h2','note-title',item.title,3);
   add('p','', [item.caption, item.detail].filter(Boolean).join(' '),2);
-  const credit = item.credit || (project.credit.includes('Team') ? project.credit : '');
-  add('p','note-credit',credit,3);
+  for (const credit of new Set([project.credit, item.credit])) add('p','note-credit',credit,3);
   add('a','note-action','full size',4,item.src);
   const anchor = boxes[selected];
   const fieldTop = field.getBoundingClientRect().top;
@@ -196,9 +195,11 @@ function clearSelection() {
     player = null;
   }
   if (selected >= 0 && cards[selected]) {
+    const item = visible[selected];
     cards[selected].setAttribute('aria-expanded','false');
     cards[selected].removeAttribute('aria-details');
-    cards[selected].href = plateHash(visible[selected]);
+    cards[selected].href = plateHash(item);
+    if (item.animatedThumb) cards[selected].firstElementChild.src = platePreview(item);
   }
   selected = -1;
   note.remove();
@@ -297,7 +298,7 @@ new ResizeObserver(() => {
 }).observe(field);
 
 try {
-  const response = await fetch('archive.json', { cache: 'no-cache' });
+  const response = await fetch('archive.json?v=9', { cache: 'no-cache' });
   if (!response.ok) throw Error();
   rawArchive = await response.json();
   installEdition(await readEdition());
@@ -326,7 +327,7 @@ try {
     }
   }
   window.addEventListener('storage', event => {
-    if (event.key === 'portfolio:published-v2' || (preview && event.key?.endsWith(':layout-draft-v1'))) refresh();
+    if (event.key === publishedKey || (preview && event.key === draftKey)) refresh();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refresh();
